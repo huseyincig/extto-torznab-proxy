@@ -211,7 +211,9 @@ Open the built-in management interface in your browser:
 http://YOUR_HOST_IP:8998/
 ```
 
-The Web UI automatically detects your browser's language (**English**, **Turkish**, **Spanish**, **Russian**, **Portuguese**, **French**, **German**, or **Polish**) and provides live status cards (**Warm Status**, **Last Warm Age**, **Last Warm Duration**, **Search Cache Count**, **Magnet Cache Count**), quick action buttons (**Run Warm**, **Clear Cache**, **Reset Session**, **Health JSON**, **Caps XML**), and persistent configuration controls.
+The Web UI automatically detects your browser's language (**English**, **Turkish**, **Spanish**, **Russian**, **Portuguese**, **French**, **German**, or **Polish**) and provides live status cards (**Warm Status**, **Last Warm Age**, **Last Warm Duration**, **Search Cache Count**, **Magnet Cache Count**), an interactive **RSS & Filtered Feed URL Builder (qBittorrent / RSS)**, quick action buttons (**Manual Warm**, **Clear Cache**, **Session Reset**, **Caps XML**), and persistent configuration controls.
+
+![EXT Torznab Proxy Web UI Dashboard](docs/assets/webui-preview.png)
 
 ### `/config/config.json` Reference
 
@@ -343,6 +345,7 @@ git push origin v1.0.7
 - `examples/docker-compose.yml`: Production-ready Docker Compose stack with FlareSolverr and healthcheck configuration.
 - `examples/config.example.json`: Reference configuration template with default values.
 - `docs/assets/verification-overview.svg`: Automated and live \*arr stack verification overview card.
+- `docs/assets/webui-preview.png`: Built-in Web UI dashboard and RSS Feed URL Builder preview screenshot.
 
 ---
 
