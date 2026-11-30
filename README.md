@@ -5,7 +5,7 @@
 [![Prowlarr: v3.0.2.5780 Verified](https://img.shields.io/badge/Prowlarr-v3.0.2.5780%20verified-10b981?logo=checkmarx&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Sonarr: v4.0.20.3014 Verified](https://img.shields.io/badge/Sonarr-v4.0.20.3014%20verified-10b981?logo=sonarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Radarr: v7.0.3.10918 Verified](https://img.shields.io/badge/Radarr-v7.0.3.10918%20verified-10b981?logo=radarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
-[![Tests: 39/39 Passing](https://img.shields.io/badge/Tests-39%2F39%20Passing-339933?logo=githubactions&logoColor=white)](test/server.test.js)
+[![Tests: 43/43 Passing](https://img.shields.io/badge/Tests-43%2F43%20Passing-339933?logo=githubactions&logoColor=white)](test/server.test.js)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?logo=nodedotjs&logoColor=white)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -13,7 +13,7 @@
 
 A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway for EXT-style torrent search pages (`extranet.torrentbay.st`, `ext.to`), purpose-built for the **\*arr stack** (**Prowlarr**, **Sonarr**, and **Radarr**) and **qBittorrent RSS** automation.
 
-**EXT Torznab Proxy** manages persistent **FlareSolverr** (or compatible endpoints such as **Byparr**) sessions and Cloudflare warm cycles internally, translates \*arr queries (including hybrid **IMDb ID + title resolution**, **Full Season Packs**, **Daily Series**, and **Anime**), supports native EXT **uploader, category, age, and sort filtering** for custom RSS feeds, resolves magnets on-demand at download time, and exposes a native Generic Torznab feed—requiring **zero custom Prowlarr YAML definition files**.
+**EXT Torznab Proxy** manages persistent **FlareSolverr** (or compatible endpoints such as **Byparr**) sessions and Cloudflare warm cycles internally, translates \*arr queries (including automatic **RSS Sync**, hybrid **IMDb ID + title resolution**, **Full Season Packs**, **Daily Series**, and **Anime**), supports native EXT **uploader, category, age, and sort filtering** for custom RSS feeds, resolves magnets on-demand at download time, and exposes a native Generic Torznab feed—requiring **zero custom Prowlarr YAML definition files**.
 
 ---
 
@@ -21,22 +21,22 @@ A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway for
 
 ![Verification and live *arr stack acceptance results](docs/assets/verification-overview.svg)
 
-> EXT Torznab Proxy **v1.0.7** was verified on **22 November 2026** against a live **\*arr stack** (**Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, and **Radarr `v7.0.3.10918`**) running on **Node.js `22+`**.
+> EXT Torznab Proxy **v1.0.8** was verified on **30 November 2026** against a live **\*arr stack** (**Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, and **Radarr `v7.0.3.10918`**) running on **Node.js `22+`**.
 
-- **Automated Unit & Regression Suite:** **39 / 39** tests passing (`npm test`), covering Torznab `<caps>`, hybrid IMDb + title search merging, Prowlarr `{ImdbId:...}` & `q=tt...` extraction, unsupported external ID (`tmdbid`/`tvdbid`) protection, EXT `/browse/` filter & sort forwarding (`user_nick`, `sort`, `order`, `age`, `ext_cat`, `sub_cat`, `page`, `with_adult`), unclassified (`7000`) category resolution, pagination (`offset`/`limit`), season-to-episode token upgrading, daily series formatting (`YYYY.MM.DD`), audio/codec dot preservation (`DDP5.1`, `7.1`, `H.264`, `H.265`), 8-language Web UI parity & `<script>` VM compilation, RFC 7230 magnet `Location` header normalization, HTML entity/date/size edge cases, and FlareSolverr error diagnostics.
-- **Live Prowlarr, Sonarr & Radarr Acceptance:** End-to-end indexer synchronization, interactive season/episode searches, full season pack matching (`S01` and `"Season 1 Complete"`), and multi-quality movie searches verified against live Prowlarr, Sonarr, and Radarr instances.
+- **Automated Unit & Regression Suite:** **43 / 43** tests passing (`npm test`), covering Torznab `<caps>`, automatic RSS Sync routing (`sort=age&order=desc`), real EXT `add-block` cell & `title` calendar date parsing, row-level `imdb_id` extraction, non-video category filtering (`Games`/`Apps`/`Music`/`Books`/`XXX`), hybrid IMDb + title search merging, Prowlarr `{ImdbId:...}` & `q=tt...` extraction, unsupported external ID (`tmdbid`/`tvdbid`) protection, EXT `/browse/` filter & sort forwarding (`user_nick`, `sort`, `order`, `age`, `ext_cat`, `sub_cat`, `page`, `with_adult`), unclassified (`7000`) category resolution, pagination (`offset`/`limit`), season-to-episode token upgrading, daily series formatting (`YYYY.MM.DD`), audio/codec dot preservation (`DDP5.1`, `7.1`, `H.264`, `H.265`), 8-language Web UI parity & `<script>` VM compilation, multi-format magnet token/AJAX extraction, RFC 7230 magnet `Location` header normalization, and FlareSolverr error diagnostics.
+- **Live Prowlarr, Sonarr & Radarr Acceptance:** End-to-end indexer synchronization, live automatic **RSS Sync** (`RssSync` commands without `q=warm` fallback), real release age (`ageMinutes` / `publishDate`) verification, interactive season/episode searches, full season pack matching (`S01` and `"Season 1 Complete"`), multi-quality movie searches, and live `/download` `302` magnet redirects verified against live Prowlarr, Sonarr, and Radarr instances.
 - **Zero External Runtime Dependencies:** Built strictly on the Node.js `>=22` standard library (`http`, `crypto`, `fs`, native `fetch`) and packaged as a lightweight multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image.
 
 ### Verified \*arr Stack Compatibility Matrix
 
 | Component | Verified Version | Runtime | Verified Integration & Capabilities |
 | :--- | :---: | :---: | :--- |
-| **Prowlarr** | `v3.0.2.5780` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` single-page sync, `{ImdbId:...}` / `q=tt...` manual search extraction, category mapping (`2000`, `5000`, `5070`), unclassified (`7000`) category resolution (`ReleaseSearchService.cs:222` pass-through), and full App Sync to Sonarr & Radarr. |
-| **Sonarr** | `v4.0.20.3014` | `.NET 6.0.13` | Tier 0 `imdbid` + `season`/`ep` (`SxxExx`) searches, hybrid IMDb title resolution + text search merging, `"Season X Complete"` & `Sxx` Full Season Pack detection, Special (`S00Exx`) & Daily (`YYYY.MM.DD`) episode searches. |
-| **Radarr** | `v7.0.3.10918` | `.NET 10.0.15` | `t=movie&imdbid=tt...` hybrid IMDb + resolved `"Title Year"` search merging, year-disambiguated release matching, and multi-quality codec/audio tag parsing (`2160p REMUX`, `TrueHD 7.1`, `DDP5.1`, `H.264`, `H.265`). |
+| **Prowlarr** | `v3.0.2.5780` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` single-page sync, automatic RSS Sync (`age=0&sort=age&order=desc`), `{ImdbId:...}` / `q=tt...` manual search extraction, category mapping (`2000`, `5000`, `5070`), unclassified (`7000`) category resolution (`ReleaseSearchService.cs:222` pass-through), and full App Sync to Sonarr & Radarr. |
+| **Sonarr** | `v4.0.20.3014` | `.NET 6.0.13` | Automatic **RSS Sync** grabbing (`cat=2` / `age=0` latest uploads with accurate `<pubDate>` ages), Tier 0 `imdbid` + `season`/`ep` (`SxxExx`) searches, hybrid IMDb title resolution + text search merging, `"Season X Complete"` & `Sxx` Full Season Pack detection, Special (`S00Exx`) & Daily (`YYYY.MM.DD`) episode searches. |
+| **Radarr** | `v7.0.3.10918` | `.NET 10.0.15` | Automatic **RSS Sync** grabbing (`cat=1&sort=age&order=desc` with accurate `<pubDate>` ages & row-level IMDb IDs), `t=movie&imdbid=tt...` hybrid IMDb + resolved `"Title Year"` search merging, year-disambiguated release matching, and multi-quality codec/audio tag parsing (`2160p REMUX`, `TrueHD 7.1`, `DDP5.1`, `H.264`, `H.265`). |
 | **FlareSolverr / Byparr** | `v3.3.21+` / `latest` | Chromium / Python | Persistent session (`sessions.create`), mutex-serialized request queue (`withFsLock`), automatic session recreation on expiry, background Cloudflare warm timer, and configurable `FLARESOLVERR_URL`. |
 
-See the [1.0.7 release notes](CHANGELOG.md) for custom EXT filtering & sorting options (`user_nick`, `sort`, `order`, `age`, `ext_cat`), the interactive Web UI RSS Feed URL Builder, 8-language Web UI localization, and hybrid IMDb search.
+See the [1.0.8 release notes](CHANGELOG.md) for accurate EXT release date parsing, automatic Sonarr/Radarr/Prowlarr RSS Sync routing, non-video category filtering, row-level IMDb ID extraction, and magnet resolution hardening.
 
 ---
 
@@ -112,7 +112,7 @@ docker compose up -d
 For a pinned release version, use:
 
 ```yaml
-image: ghcr.io/huseyincig/extto-torznab-proxy:1.0.7
+image: ghcr.io/huseyincig/extto-torznab-proxy:1.0.8
 ```
 
 ### 🌐 Optional Container Environment Variables
@@ -325,14 +325,14 @@ This repository includes GitHub Actions workflows (`.github/workflows/ci.yml` an
 
 ```text
 ghcr.io/huseyincig/extto-torznab-proxy:latest
-ghcr.io/huseyincig/extto-torznab-proxy:1.0.7
+ghcr.io/huseyincig/extto-torznab-proxy:1.0.8
 ```
 
 Push a version tag to trigger a release build:
 
 ```bash
-git tag v1.0.7
-git push origin v1.0.7
+git tag v1.0.8
+git push origin v1.0.8
 ```
 
 ---

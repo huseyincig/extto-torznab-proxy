@@ -4,8 +4,8 @@ const http = require("node:http");
 
 const srv = require("../server.js");
 
-test("APP_VERSION is 1.0.7", () => {
-  assert.equal(srv.APP_VERSION, "1.0.7");
+test("APP_VERSION is 1.0.8", () => {
+  assert.equal(srv.APP_VERSION, "1.0.8");
 });
 
 test("parseDateToRfc822: parses relative ages accurately instead of current time or year 2001", () => {
@@ -85,11 +85,15 @@ test("buildSearchQuery and buildBrowsePath: handles imdbid with and without q or
   assert.equal(qTv, "S01E02");
   assert.equal(srv.buildBrowsePath(qTv, "tt1533395"), "/browse/?q=S01E02&imdb_id=tt1533395&with_adult=1");
 
-  // Standard empty search without imdbid still falls back to warm
-  const warmParams = new URLSearchParams("t=search");
-  const qWarm = srv.buildSearchQuery(warmParams);
-  assert.equal(qWarm, "warm");
-  assert.equal(srv.buildBrowsePath(qWarm, ""), "/browse/?q=warm&with_adult=1");
+  // Standard empty search (RSS Sync) routes to latest uploads instead of q=warm
+  const rssParams = new URLSearchParams("t=search");
+  const rssInput = srv.extractSearchInputs(rssParams);
+  assert.equal(rssInput.q, "");
+  assert.equal(rssInput.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(rssInput.q, "", rssInput.filters), "/browse/?age=0&sort=age&order=desc&with_adult=1");
+
+  // Direct warm path used by doWarm() still queries q=warm
+  assert.equal(srv.buildBrowsePath("warm", ""), "/browse/?q=warm&with_adult=1");
 });
 
 test("torznabResultsXml: includes both numeric imdb and tt-prefixed imdbid attributes when imdbId is provided", () => {
@@ -599,15 +603,186 @@ test("extractBrowseFilters and buildBrowsePath: supports user_nick, sort, order,
     "/browse/?q=Breaking+Bad+S01&user_nick=MeGusta&sort=size&order=desc&with_adult=1"
   );
 
-  // 4. Invalid filter values are ignored and empty query falls back to warm
+  // 4. Invalid filter values are ignored and empty query falls back to RSS Sync latest uploads
   const p4 = new URLSearchParams("t=search&sort=invalid_field&order=sideways&age=99&page=0");
   const in4 = srv.extractSearchInputs(p4);
-  assert.equal(in4.filters.hasFilters, false);
-  assert.equal(in4.q, "warm");
+  assert.equal(in4.isRssSync, true);
+  assert.equal(in4.q, "");
   assert.equal(
     srv.buildBrowsePath(in4.q, in4.imdbId, in4.filters),
-    "/browse/?q=warm&with_adult=1"
+    "/browse/?age=0&sort=age&order=desc&with_adult=1"
   );
+});
+
+test("parseResults and parseDateToRfc822: parses real EXT add-block cells and title calendar dates instead of 0 minutes ago", () => {
+  const fixedNow = Date.UTC(2026, 10, 30, 12, 0, 0); // 2026-11-30T12:00:00Z
+
+  // 1. Sub-day relative age with add-block label and title attribute -> uses exact relative minutes
+  assert.equal(
+    srv.parseDateToRfc822(
+      '<div><span class="add-block">Age</span><span title="30 November 2026">45 minutes</span></div>',
+      fixedNow
+    ),
+    new Date(fixedNow - 45 * 60 * 1000).toUTCString()
+  );
+
+  // 2. Multi-day/week age with title="dd MMMM yyyy" -> uses exact UTC calendar date
+  assert.equal(
+    srv.parseDateToRfc822(
+      '<div><span class="add-block">Age</span><span title="14 November 2026">2 weeks</span></div>',
+      fixedNow
+    ),
+    new Date(Date.UTC(2026, 10, 14, 0, 0, 0)).toUTCString()
+  );
+
+  // 3. Stripped "Age 3 hours", "Age2 days", compound "1 year, 2 months", and "Yesterday"
+  assert.equal(
+    srv.parseDateToRfc822("Age 3 hours", fixedNow),
+    new Date(fixedNow - 3 * 3600 * 1000).toUTCString()
+  );
+  assert.equal(
+    srv.parseDateToRfc822("Age2 days", fixedNow),
+    new Date(fixedNow - 2 * 86400 * 1000).toUTCString()
+  );
+  const expectedCompound = new Date(fixedNow);
+  expectedCompound.setUTCFullYear(expectedCompound.getUTCFullYear() - 1);
+  expectedCompound.setUTCMonth(expectedCompound.getUTCMonth() - 2);
+  assert.equal(srv.parseDateToRfc822("1 year, 2 months", fixedNow), expectedCompound.toUTCString());
+  assert.equal(
+    srv.parseDateToRfc822("Yesterday", fixedNow),
+    new Date(fixedNow - 86400 * 1000).toUTCString()
+  );
+  assert.equal(
+    srv.parseDateToRfc822("an hour ago", fixedNow),
+    new Date(fixedNow - 3600 * 1000).toUTCString()
+  );
+  assert.equal(
+    srv.parseDateToRfc822("a day ago", fixedNow),
+    new Date(fixedNow - 86400 * 1000).toUTCString()
+  );
+  assert.equal(
+    srv.parseDateToRfc822("14.11.2026", fixedNow),
+    new Date(Date.UTC(2026, 10, 14, 0, 0, 0)).toUTCString()
+  );
+
+  // 4. Full EXT search-table row with add-block wrappers in every cell
+  const realExtHtml = `<table class="table table-striped table-hover search-table"><tbody><tr>
+    <td>
+      <div>
+        <a class="torrent-title-link" href="/dune-part-two-2024-2160p-987654/"><b>Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.H.265-PSA</b></a>
+        <div class="related-posted">in <a href="/movies/">Movies</a></div>
+      </div>
+    </td>
+    <td class="nowrap-td"><div><span class="add-block">Size</span><span>18.4 GB</span></div></td>
+    <td><div><span class="add-block">Files</span><span>3</span></div></td>
+    <td class="nowrap-td"><div><span class="add-block">Age</span><span title="14 November 2026">2 weeks</span></div></td>
+    <td class="nowrap-td"><div><span class="add-block">Seeds</span><span class="text-success">4,850</span></div></td>
+    <td class="nowrap-td"><div><span class="add-block">Leechs</span><span class="text-danger">240</span></div></td>
+  </tr></tbody></table>`;
+
+  const items = srv.parseResults(realExtHtml, { headers: { host: "localhost:8998" } });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].size, Math.floor(18.4 * 1024 ** 3));
+  assert.equal(items[0].seeders, 4850);
+  assert.equal(items[0].leechers, 240);
+  assert.equal(items[0].pubDate, new Date(Date.UTC(2026, 10, 14, 0, 0, 0)).toUTCString());
+});
+
+test("extractSearchInputs and buildBrowsePath: routes Sonarr/Radarr/Prowlarr RSS Sync to latest uploads instead of q=warm", () => {
+  // Radarr RSS Sync (Movies only)
+  const radarr = srv.extractSearchInputs(new URLSearchParams("t=movie&cat=2000&extended=1&offset=0&limit=100"));
+  assert.equal(radarr.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(radarr.q, radarr.imdbId, radarr.filters), "/browse/?cat=1&sort=age&order=desc&with_adult=1");
+
+  // Sonarr TV RSS Sync (TV only)
+  const sonarrTv = srv.extractSearchInputs(new URLSearchParams("t=tvsearch&cat=5000&extended=1"));
+  assert.equal(sonarrTv.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(sonarrTv.q, sonarrTv.imdbId, sonarrTv.filters), "/browse/?cat=2&sort=age&order=desc&with_adult=1");
+
+  // Sonarr Anime RSS Sync (Anime only)
+  const sonarrAnime = srv.extractSearchInputs(new URLSearchParams("t=tvsearch&cat=5070&extended=1"));
+  assert.equal(sonarrAnime.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(sonarrAnime.q, sonarrAnime.imdbId, sonarrAnime.filters), "/browse/?cat=7&sort=age&order=desc&with_adult=1");
+
+  // Sonarr TV + Anime RSS Sync (multi-cat -> age=0 latest 24h)
+  const sonarrBoth = srv.extractSearchInputs(new URLSearchParams("t=tvsearch&cat=5000,5070&extended=1"));
+  assert.equal(sonarrBoth.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(sonarrBoth.q, sonarrBoth.imdbId, sonarrBoth.filters), "/browse/?age=0&sort=age&order=desc&with_adult=1");
+
+  // Prowlarr multi-category RSS Sync
+  const prowlarr = srv.extractSearchInputs(new URLSearchParams("t=search&cat=2000,5000,5070&extended=1"));
+  assert.equal(prowlarr.isRssSync, true);
+  assert.equal(srv.buildBrowsePath(prowlarr.q, prowlarr.imdbId, prowlarr.filters), "/browse/?age=0&sort=age&order=desc&with_adult=1");
+
+  // Unsupported external ID only must NOT trigger RSS Sync
+  const tmdbOnly = srv.extractSearchInputs(new URLSearchParams("t=movie&tmdbid=12345"));
+  assert.equal(tmdbOnly.unsupportedIdOnly, true);
+  assert.equal(tmdbOnly.isRssSync, false);
+});
+
+test("parseResults and filterItemsByCategory: filters explicit non-video EXT categories (Games/Apps/Music/Books/XXX) during RSS Sync while keeping unclassified 7000 rows", () => {
+  const html = `<table class="search-table"><tbody>
+    <tr><td><a class="torrent-title-link" href="/movie-release-101/">Movie.2026.1080p</a><a href="/movies/">Movies</a><a href="/browse/?imdb_id=tt15239678">IMDb</a></td><td>2.0 GB</td><td>1</td><td>1 hour</td><td>100</td><td>10</td></tr>
+    <tr><td><a class="torrent-title-link" href="/tv-show-s01e01-102/">Show.S01E01.1080p</a><a href="/tv/">TV</a></td><td>1.2 GB</td><td>1</td><td>2 hours</td><td>80</td><td>5</td></tr>
+    <tr><td><a class="torrent-title-link" href="/pc-game-repack-103/">Cyber.Game.Repack</a><a href="/games/pc-games/">Games</a></td><td>45 GB</td><td>10</td><td>3 hours</td><td>500</td><td>40</td></tr>
+    <tr><td><a class="torrent-title-link" href="/win-app-104/">App.Pro.v5</a><a href="/applications/windows/">Apps</a></td><td>500 MB</td><td>2</td><td>4 hours</td><td>40</td><td>2</td></tr>
+    <tr><td><a class="torrent-title-link" href="/adult-pack-105/">Adult.Clip.2026</a><a href="/xxx/">XXX</a></td><td>3.0 GB</td><td>1</td><td>5 hours</td><td>60</td><td>8</td></tr>
+    <tr><td><a class="torrent-title-link" href="/music-album-106/">Album.FLAC.2026</a><a href="/music/lossless/">Music</a></td><td>400 MB</td><td>12</td><td>6 hours</td><td>30</td><td>1</td></tr>
+    <tr><td><a class="torrent-title-link" href="/unclassified-season-107/">Show.Season.1.COMPLETE.1080p</a></td><td>12 GB</td><td>8</td><td>1 day</td><td>90</td><td>4</td></tr>
+  </tbody></table>`;
+
+  const parsed = srv.parseResults(html, { headers: { host: "localhost:8998" } });
+  assert.equal(parsed.length, 7);
+
+  // Row-level imdb_id extracted automatically from EXT row link
+  assert.equal(parsed[0].imdbId, "tt15239678");
+  assert.equal(parsed[1].imdbId, "");
+
+  // Non-video categories mapped to standard Torznab IDs instead of 7000
+  assert.equal(parsed[2].category, 4050); // Games
+  assert.equal(parsed[3].category, 4000); // Apps
+  assert.equal(parsed[4].category, 6000); // XXX
+  assert.equal(parsed[5].category, 3000); // Music
+  assert.equal(parsed[6].category, 7000); // Truly unclassified
+
+  // Sonarr TV+Anime RSS Sync (cat=5000,5070) must drop Movies, Games, Apps, XXX, Music but keep TV (102) and unclassified (107)
+  const tvOnly = srv.filterItemsByCategory(parsed, "5000,5070");
+  assert.deepEqual(tvOnly.map(x => x.id), ["102", "107"]);
+
+  // Prowlarr RSS Sync (cat=2000,5000,5070) must drop Games, Apps, XXX, Music but keep Movie (101), TV (102), unclassified (107)
+  const mediaOnly = srv.filterItemsByCategory(parsed, "2000,5000,5070");
+  assert.deepEqual(mediaOnly.map(x => x.id), ["101", "102", "107"]);
+
+  // Custom qBittorrent RSS without Torznab cat passes all rows through with accurate categories
+  const allItems = srv.filterItemsByCategory(parsed, "");
+  assert.equal(allItems.length, 7);
+});
+
+test("extractDetailTokens and extractAjaxMagnet: supports meta csrf-token, inline magnet fallback, and json.url responses", () => {
+  const metaPage = `<html><head><meta name="csrf-token" content="meta_csrf_123"></head>
+    <body><script>window.pageToken = 'pt_abc_999';</script></body></html>`;
+  const tokens1 = srv.extractDetailTokens(metaPage);
+  assert.equal(tokens1.pageToken, "pt_abc_999");
+  assert.equal(tokens1.csrf, "meta_csrf_123");
+  assert.equal(tokens1.inlineMagnet, "");
+
+  const inlinePage = `<html><body><a href="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&amp;dn=Test">Magnet</a></body></html>`;
+  const tokens2 = srv.extractDetailTokens(inlinePage);
+  assert.equal(tokens2.inlineMagnet, "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Test");
+
+  assert.equal(
+    srv.extractAjaxMagnet({ success: true, magnet: "magnet:?xt=urn:btih:aaaa" }),
+    "magnet:?xt=urn:btih:aaaa"
+  );
+  assert.equal(
+    srv.extractAjaxMagnet({ success: true, url: "magnet:?xt=urn:btih:bbbb" }),
+    "magnet:?xt=urn:btih:bbbb"
+  );
+  assert.equal(
+    srv.extractAjaxMagnet({ url: "magnet:?xt=urn:btih:cccc" }),
+    "magnet:?xt=urn:btih:cccc"
+  );
+  assert.throws(() => srv.extractAjaxMagnet({ success: false, error: "denied" }), /denied/);
 });
 
 test("GET / Web UI: inline <script> parses cleanly without syntax errors and contains RSS URL builder before sticky actions", async () => {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.8 — 2026-11-30
+
+- **Fixed `"0 minutes"` Release Age Parsing on Real EXT Tables (`server.js`)**:
+  - Real EXT `/browse/` rows wrap cell labels inside `<span class="add-block">Age</span><span title="14 November 2026">2 weeks</span>`. Previously `stripTags()` produced `"Age 2 weeks"`, which failed the relative-date regex and fell back to `Date.now()` (`"0 minutes"` ago) for every release—breaking Sonarr/Radarr age display and Delay Profiles / Minimum Age rules.
+  - Added label-aware `extractRowCell()` (`Size`, `Age`, `Seeds`, `Leechs`, with positional `<td>` fallback) and upgraded `parseDateToRfc822()` to use sub-day relative precision (`45 minutes`, `an hour ago`, `3 hours`) for recent uploads and EXT's exact UTC calendar date (`title="dd MMMM yyyy"`, `DD.MM.YYYY`) for multi-day/week/month/year uploads, plus compound ages (`1 year, 2 months`).
+- **Fixed Automatic Grabbing / RSS Sync in Sonarr, Radarr & Prowlarr (`server.js`)**:
+  - Empty-query RSS Sync requests from Radarr (`t=movie&cat=2000`), Sonarr (`t=tvsearch&cat=5000`, `cat=5070`, `cat=5000,5070`), and Prowlarr (`t=search`) previously fell back to `q=warm`, causing automated RSS polling to only see old titles containing `"warm"` instead of newly uploaded releases.
+  - Added `inferExtCatFromTorznabCat()` and `isRssSync` routing so automatic RSS Sync fetches the newest uploads directly (`/browse/?cat=1&sort=age&order=desc` for Movies, `cat=2` for TV, `cat=7` for Anime, and `age=0&sort=age&order=desc` for multi-category RSS), while background `doWarm()` continues to use `q=warm`.
+- **Non-Video Category Filtering During Multi-Category RSS Sync (`server.js`)**: Extended `categoryFromRow()` to map `/music/` (`3000`), `/applications/` (`4000`), `/games/` (`4050`), `/xxx/` (`6000`), `/books/` (`7020`), and `/other/` (`8000`), so `filterItemsByCategory()` drops explicit non-video rows during Movies/TV/Anime RSS Sync while keeping truly unclassified (`7000`) season-pack rows for Prowlarr.
+- **Row-Level `imdb_id` Extraction (`server.js`)**: Added `extractRowImdbId()` inside `parseResults()` to extract `<a href="...imdb_id=tt...">` links directly from EXT search/RSS rows, improving automatic Sonarr/Radarr release matching during RSS Sync and text searches.
+- **Magnet Resolution & Background Timer Resilience (`server.js`)**: Added `extractDetailTokens()` and `extractAjaxMagnet()` to support `<meta name="csrf-token">` fallback alongside `window.csrfToken`, `{ url: "magnet:?..." }` AJAX responses alongside `json.magnet`, and inline `magnet:?` page links; aligned `doWarm()` cache invalidation with `buildBrowsePath(q)` and added `try/catch` protection around the idle session cleanup interval.
+- **Verification**: 43/43 unit & regression tests (`npm test`) and 6/6 live end-to-end acceptance checks verified against **Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, and **Radarr `v7.0.3.10918`** (including live `RssSync` commands, non-zero `ageMinutes` verification, and 3-format `/download` `302` magnet redirects).
+
 ## 1.0.7 — 2026-11-22
 
 - **Torznab EXT Filtering & Sorting Options for qBittorrent RSS & Custom Clients (`server.js`)**: Added `extractBrowseFilters()` and extended `buildBrowsePath()`, `fetchBrowse()`, and `handleApi()` to forward validated EXT `/browse/` filter and sort parameters directly from `/api` requests without requiring a search keyword `q` (closes #5):

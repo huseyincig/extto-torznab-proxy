@@ -4,7 +4,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const PORT = Number(process.env.PORT || "8998");
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 const CONFIG_DIR = process.env.CONFIG_DIR || "/config";
 const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
 
@@ -641,6 +641,29 @@ function extractBrowseFilters(params) {
   };
 }
 
+function inferExtCatFromTorznabCat(catParam = "", searchType = "") {
+  const rawCats = String(catParam || "")
+    .split(",")
+    .map(c => Number(c.trim()))
+    .filter(n => Number.isFinite(n) && n > 0);
+
+  const allowMovies = rawCats.some(c => c >= 2000 && c < 3000);
+  const allowAnime = rawCats.some(c => c === 5070);
+  const allowTv = rawCats.some(c => c >= 5000 && c < 6000 && c !== 5070);
+  const t = String(searchType || "").toLowerCase();
+
+  if (allowMovies && !allowTv && !allowAnime) return "1";
+  if (allowTv && !allowMovies && !allowAnime) return "2";
+  if (allowAnime && !allowMovies && !allowTv) return "7";
+
+  if (!rawCats.length) {
+    if (t === "movie") return "1";
+    if (t === "tvsearch") return "2";
+  }
+
+  return "";
+}
+
 function extractSearchInputs(params) {
   const imdbEnabled = config.enableImdbSearch !== false;
   const anyImdbParam = String(params.get("imdbid") ?? params.get("imdb_id") ?? "").trim();
@@ -676,16 +699,23 @@ function extractSearchInputs(params) {
   const hasDisabledImdbOnly = !imdbEnabled && Boolean(anyImdbParam);
   const unsupportedIdOnly = !rawQ && !imdbId && !filters.hasFilters && (hasOtherExternalId || hasDisabledImdbOnly);
 
-  let q = rawQ;
+  const tvToken = unsupportedIdOnly ? "" : buildTvToken(params);
+  const isRssSync = !rawQ && !imdbId && !tvToken && !unsupportedIdOnly && !filters.hasFilters;
 
-  if (!q && !imdbId && !unsupportedIdOnly && !filters.hasFilters) {
-    q = config.warmQuery || "warm";
+  if (isRssSync) {
+    const inferredExtCat = inferExtCatFromTorznabCat(params.get("cat") || "", params.get("t") || "");
+    filters.extCat = inferredExtCat;
+    filters.age = inferredExtCat ? "" : "0";
+    filters.sort = "age";
+    filters.order = "desc";
+    filters.hasFilters = true;
+    filters.isRssSync = true;
   }
+
+  let q = rawQ;
 
   const normalizeTv = config.stripSeasonFromSearch !== false;
   q = normalizeTv ? normalizeSearchQueryText(q) : String(q).replace(/\s+/g, " ").trim();
-
-  const tvToken = unsupportedIdOnly ? "" : buildTvToken(params);
 
   // Prowlarr tvsearch may pass season/ep separately instead of embedding them in q.
   // Keep the season/episode token and normalize it into: "Title S02" or "Title S02E04".
@@ -709,10 +739,6 @@ function extractSearchInputs(params) {
     q = normalizeSearchQueryText(q);
   }
 
-  if (!q && !imdbId && !unsupportedIdOnly && !filters.hasFilters) {
-    q = config.warmQuery || "warm";
-  }
-
   const titleOnlyQ = normalizeSearchQueryText(rawQ)
     .replace(/\b(?:S\d{2}(?:E\d{2,3})?|(?:19|20)\d{2}\.\d{2}\.\d{2})\b/gi, "")
     .replace(/\s+/g, " ")
@@ -725,6 +751,7 @@ function extractSearchInputs(params) {
     imdbId,
     rawImdbParam,
     unsupportedIdOnly,
+    isRssSync,
     filters
   };
 }
@@ -910,51 +937,142 @@ function parseSizeToBytes(s) {
   return Math.max(0, Math.floor(n * mult));
 }
 
-function parseDateToRfc822(s, nowMs = Date.now()) {
-  const text = stripTags(s).trim();
-  const lower = text.toLowerCase();
+function parseRelativeAge(lower, nowMs) {
+  if (!lower) return null;
 
-  if (!text || lower === "just now" || lower === "now" || lower === "today") {
-    return new Date(nowMs).toUTCString();
+  if (lower === "just now" || lower === "now") {
+    return { ms: nowMs, isSubDay: true };
+  }
+
+  if (lower === "today") {
+    return { ms: nowMs, isSubDay: false };
   }
 
   if (lower === "yesterday") {
-    return new Date(nowMs - 86400 * 1000).toUTCString();
+    return { ms: nowMs - 86400 * 1000, isSubDay: false };
   }
 
-  const relMatch = lower.match(
-    /^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)(?:\s+ago)?$/i
-  );
+  const cleaned = lower
+    .replace(/\b(?:a|an)\s+(?=(?:years?|yrs?|months?|mos?|weeks?|wks?|days?|hours?|hrs?|minutes?|mins?|seconds?|secs?)\b)/gi, "1 ")
+    .replace(/\bago\b/gi, "")
+    .replace(/,/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const unitRe = /(\d+)\s*(years?|yrs?|y|months?|mos?|mo|weeks?|wks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi;
+  const matches = [...cleaned.matchAll(unitRe)];
+  if (!matches.length) return null;
 
-  if (relMatch) {
-    const amount = Number(relMatch[1]);
-    const unit = relMatch[2].toLowerCase();
-    const d = new Date(nowMs);
+  const remainder = cleaned.replace(unitRe, "").replace(/\b(?:and|&)\b/gi, "").trim();
+  if (remainder) return null;
+
+  const d = new Date(nowMs);
+  let hasSubDay = false;
+  let hasDayOrLonger = false;
+
+  for (const m of matches) {
+    const amount = Number(m[1]);
+    const unit = m[2].toLowerCase();
 
     if (unit === "s" || unit.startsWith("sec")) {
-      d.setTime(nowMs - amount * 1000);
+      d.setTime(d.getTime() - amount * 1000);
+      hasSubDay = true;
     } else if (unit === "m" || unit.startsWith("min")) {
-      d.setTime(nowMs - amount * 60 * 1000);
+      d.setTime(d.getTime() - amount * 60 * 1000);
+      hasSubDay = true;
     } else if (unit === "h" || unit.startsWith("hr") || unit.startsWith("hour")) {
-      d.setTime(nowMs - amount * 3600 * 1000);
+      d.setTime(d.getTime() - amount * 3600 * 1000);
+      hasSubDay = true;
     } else if (unit === "d" || unit.startsWith("day")) {
-      d.setTime(nowMs - amount * 86400 * 1000);
+      d.setTime(d.getTime() - amount * 86400 * 1000);
+      hasDayOrLonger = true;
     } else if (unit === "w" || unit.startsWith("wk") || unit.startsWith("week")) {
-      d.setTime(nowMs - amount * 7 * 86400 * 1000);
+      d.setTime(d.getTime() - amount * 7 * 86400 * 1000);
+      hasDayOrLonger = true;
     } else if (unit.startsWith("mo")) {
       d.setUTCMonth(d.getUTCMonth() - amount);
+      hasDayOrLonger = true;
     } else if (unit === "y" || unit.startsWith("yr") || unit.startsWith("year")) {
       d.setUTCFullYear(d.getUTCFullYear() - amount);
+      hasDayOrLonger = true;
     }
-
-    return d.toUTCString();
   }
 
-  if (/\b(?:19|20)\d{2}\b/.test(text)) {
-    const d = new Date(text);
-    if (!isNaN(d.getTime())) {
-      return d.toUTCString();
+  return { ms: d.getTime(), isSubDay: hasSubDay && !hasDayOrLonger };
+}
+
+function parseAbsoluteCalendarDate(raw, nowMs) {
+  const text = stripTags(raw).trim();
+  if (!text || !/\b(?:19|20)\d{2}\b/.test(text)) return null;
+
+  let ms = NaN;
+  const dmyMatch = text.match(/^(\d{1,2})[./-](\d{1,2})[./-]((?:19|20)\d{2})$/);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const month = Number(dmyMatch[2]);
+    const year = Number(dmyMatch[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      ms = Date.UTC(year, month - 1, day, 0, 0, 0);
     }
+  } else {
+    const hasTz = /GMT|UTC|Z$|[+-]\d{2}:?\d{2}/i.test(text);
+    const candidate = hasTz ? text : `${text} UTC`;
+    const d = new Date(candidate);
+    ms = d.getTime();
+  }
+
+  if (isNaN(ms)) return null;
+
+  // Clamp minor server-timezone ahead-of-UTC dates so pubDate is never in the future
+  if (ms > nowMs) {
+    if (ms - nowMs <= 36 * 3600 * 1000) {
+      return nowMs;
+    }
+    return null;
+  }
+
+  return ms;
+}
+
+function parseDateToRfc822(s, nowMs = Date.now(), explicitTitle = "") {
+  const rawHtml = String(s || "");
+  let titleAttr = String(explicitTitle || "").trim();
+
+  if (!titleAttr && /title\s*=/i.test(rawHtml)) {
+    const titleMatch = rawHtml.match(/<span\b[^>]*\btitle\s*=\s*(["'])(.*?)\1/i)
+      || rawHtml.match(/\btitle\s*=\s*(["'])(.*?)\1/i);
+    if (titleMatch) {
+      titleAttr = decodeEntities(titleMatch[2]).trim();
+    }
+  }
+
+  const withoutLabelSpan = rawHtml.replace(/<span[^>]*class=["'][^"']*add-block[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, " ");
+  const text = stripTags(withoutLabelSpan)
+    .replace(/^(?:age|added|date)\s*:?\s*/i, "")
+    .trim();
+  const lower = text.toLowerCase();
+
+  const rel = parseRelativeAge(lower, nowMs);
+
+  // For sub-day relative ages (seconds/minutes/hours/just now), relative text is more precise than a day-only title attribute
+  if (rel && rel.isSubDay) {
+    return new Date(rel.ms).toUTCString();
+  }
+
+  // For day/week/month/year ages, prefer EXT's exact calendar date from title="dd MMMM yyyy" when available
+  if (titleAttr) {
+    const absFromTitle = parseAbsoluteCalendarDate(titleAttr, nowMs);
+    if (absFromTitle !== null) {
+      return new Date(absFromTitle).toUTCString();
+    }
+  }
+
+  if (rel) {
+    return new Date(rel.ms).toUTCString();
+  }
+
+  const absFromText = parseAbsoluteCalendarDate(text, nowMs);
+  if (absFromText !== null) {
+    return new Date(absFromText).toUTCString();
   }
 
   return new Date(nowMs).toUTCString();
@@ -964,7 +1082,18 @@ function categoryFromRow(row) {
   if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/movies\//i.test(row)) return 2000;
   if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/anime\//i.test(row)) return 5070;
   if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/tv\//i.test(row)) return 5000;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/music\//i.test(row)) return 3000;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/games\//i.test(row)) return 4050;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/applications\//i.test(row)) return 4000;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/xxx\//i.test(row)) return 6000;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/books\//i.test(row)) return 7020;
+  if (/href=["'](?:https?:\/\/[^"'\s/]+)?\/other\//i.test(row)) return 8000;
   return 7000;
+}
+
+function extractRowImdbId(row) {
+  const m = String(row || "").match(/href=["'][^"']*[?&]imdb_id=(tt\d{5,10})(?:[&#"']|$)/i);
+  return m ? normalizeImdbId(m[1]) : "";
 }
 
 function attr(tag, name) {
@@ -1043,7 +1172,9 @@ function filterItemsByCategory(items, catParam = "") {
     if (item.category === 2000) return allowMovies;
     if (item.category === 5070) return allowAnime;
     if (item.category === 5000) return allowTv;
-    return true;
+    // Truly unclassified rows (7000) pass through for resolveItemCategories();
+    // explicit non-video categories (Games/Apps/Music/Books/XXX/Other) are filtered out.
+    return item.category === 7000;
   });
 }
 
@@ -1160,6 +1291,28 @@ function paginateItems(items, params) {
   return items.slice(offset, offset + limit);
 }
 
+function extractRowCell(row, tds, label, fallbackIndex) {
+  const re = new RegExp(
+    `<span[^>]*class=["'][^"']*add-block[^"']*["'][^>]*>\\s*${label}\\s*<\\/span>\\s*<span([^>]*)>([\\s\\S]*?)<\\/span>`,
+    "i"
+  );
+  const m = String(row || "").match(re);
+  if (m) {
+    return {
+      text: stripTags(m[2]),
+      title: attr(`<span${m[1]}>`, "title")
+    };
+  }
+
+  const td = tds[fallbackIndex] || "";
+  const titleMatch = td.match(/<span\b[^>]*\btitle\s*=\s*(["'])(.*?)\1/i);
+  const withoutLabel = td.replace(/<span[^>]*class=["'][^"']*add-block[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, " ");
+  return {
+    text: stripTags(withoutLabel),
+    title: titleMatch ? decodeEntities(titleMatch[2]).trim() : ""
+  };
+}
+
 function parseResults(html, req) {
   const rows = getRows(html);
   const items = [];
@@ -1186,18 +1339,19 @@ function parseResults(html, req) {
 
     const tds = getTds(row);
 
-    const sizeText = tds[1] ? stripTags(tds[1]) : "";
-    const dateText = tds[3] ? stripTags(tds[3]) : "";
-    const seedersText = tds[4] ? stripTags(tds[4]) : "0";
-    const leechersText = tds[5] ? stripTags(tds[5]) : "0";
+    const sizeCell = extractRowCell(row, tds, "Size", 1);
+    const ageCell = extractRowCell(row, tds, "Age", 3);
+    const seedersCell = extractRowCell(row, tds, "Seeds", 4);
+    const leechersCell = extractRowCell(row, tds, "Leechs", 5);
 
-    const size = parseSizeToBytes(sizeText);
-    const seeders = Number((seedersText.replace(/,/g, "").match(/\d+/) || ["0"])[0]);
-    const leechers = Number((leechersText.replace(/,/g, "").match(/\d+/) || ["0"])[0]);
+    const size = parseSizeToBytes(sizeCell.text);
+    const seeders = Number(((seedersCell.text || "0").replace(/,/g, "").match(/\d+/) || ["0"])[0]);
+    const leechers = Number(((leechersCell.text || "0").replace(/,/g, "").match(/\d+/) || ["0"])[0]);
 
     const publicBase = getPublicBaseUrl(req);
     const downloadUrl = `${publicBase}/download?id=${encodeURIComponent(id)}&path=${encodeURIComponent(relPath)}`;
     const commentsUrl = normalizeBaseUrl(config.baseUrl) + relPath;
+    const rowImdbId = extractRowImdbId(row);
 
     items.push({
       id,
@@ -1209,7 +1363,8 @@ function parseResults(html, req) {
       size,
       seeders,
       leechers,
-      pubDate: parseDateToRfc822(dateText)
+      imdbId: rowImdbId,
+      pubDate: parseDateToRfc822(ageCell.text, Date.now(), ageCell.title)
     });
   }
 
@@ -1435,6 +1590,31 @@ async function postMagnetDirect({ id, ts, hmac, csrf, referer, cookies, userAgen
   return json;
 }
 
+function extractDetailTokens(page) {
+  const html = String(page || "");
+  const pageToken = pick(/window\.pageToken\s*=\s*['"]([^'"]+)['"]/, html);
+  const csrf = pick(/window\.csrfToken\s*=\s*['"]([^'"]+)['"]/, html)
+    || pick(/<meta[^>]*name=["']csrf-token["'][^>]*content=["']([^"']+)["']/i, html)
+    || pick(/<meta[^>]*content=["']([^"']+)["'][^>]*name=["']csrf-token["']/i, html);
+  const rawInline = pick(/href=["'](magnet:\?xt=urn:btih:[^"'\s<>]+)["']/i, html);
+  const inlineMagnet = rawInline ? decodeEntities(rawInline) : "";
+
+  return { pageToken, csrf, inlineMagnet };
+}
+
+function extractAjaxMagnet(json) {
+  if (!json || typeof json !== "object") {
+    throw new Error("magnet failed");
+  }
+
+  const rawMagnet = String(json.magnet || json.url || "").trim();
+  if (json.success === false || !rawMagnet) {
+    throw new Error(json.error || "magnet failed");
+  }
+
+  return normalizeMagnet(rawMagnet);
+}
+
 async function fetchMagnetOnce(relPath, id) {
   await ensureSession();
 
@@ -1452,10 +1632,12 @@ async function fetchMagnetOnce(relPath, id) {
   const solution = pageRes && pageRes.solution ? pageRes.solution : {};
   const page = solution.response || "";
 
-  const pageToken = pick(/window\.pageToken\s*=\s*['"]([^'"]+)['"]/, page);
-  const csrf = pick(/window\.csrfToken\s*=\s*['"]([^'"]+)['"]/, page);
+  const { pageToken, csrf, inlineMagnet } = extractDetailTokens(page);
 
   if (!pageToken || !csrf) {
+    if (inlineMagnet) {
+      return normalizeMagnet(inlineMagnet);
+    }
     throw new Error("token parse failed");
   }
 
@@ -1476,11 +1658,7 @@ async function fetchMagnetOnce(relPath, id) {
     userAgent: getUserAgent(solution)
   });
 
-  if (!json.success || !json.magnet) {
-    throw new Error(json.error || "magnet failed");
-  }
-
-  return normalizeMagnet(json.magnet);
+  return extractAjaxMagnet(json);
 }
 
 function normalizeMagnet(value) {
@@ -1600,8 +1778,7 @@ async function doWarm() {
     try {
       // Warm gerçek siteye gitmeli. Lokal search cache'den dönerse Cloudflare/session sıcak tutulmaz.
       const baseUrl = normalizeBaseUrl(config.baseUrl);
-      const withAdult = config.withAdult ? "1" : "0";
-      const warmCacheKey = `${baseUrl}/browse/?q=${encodeURIComponent(q).replace(/%20/g, "+")}&with_adult=${withAdult}`;
+      const warmCacheKey = baseUrl + buildBrowsePath(q);
       searchCache.delete(warmCacheKey);
 
       await fetchBrowse(q);
@@ -4165,16 +4342,20 @@ function startBackgroundTimers() {
   }, 5 * 60 * 1000).unref();
 
   setInterval(async () => {
-    const idle = Date.now() - lastUsed;
-    const idleTimeoutMs = Number(config.idleTimeoutMinutes || 360) * 60 * 1000;
+    try {
+      const idle = Date.now() - lastUsed;
+      const idleTimeoutMs = Number(config.idleTimeoutMinutes || 360) * 60 * 1000;
 
-    if (sessionReady && idle > idleTimeoutMs) {
-      log("[idle] destroying session after", config.idleTimeoutMinutes, "minutes");
-      await withSessionLock(async () => {
-        if (sessionReady && Date.now() - lastUsed > idleTimeoutMs) {
-          await destroySessionUnlocked();
-        }
-      });
+      if (sessionReady && idle > idleTimeoutMs) {
+        log("[idle] destroying session after", config.idleTimeoutMinutes, "minutes");
+        await withSessionLock(async () => {
+          if (sessionReady && Date.now() - lastUsed > idleTimeoutMs) {
+            await destroySessionUnlocked();
+          }
+        });
+      }
+    } catch (e) {
+      warn("[idle] session cleanup failed:", e.message || e);
     }
   }, 60 * 1000).unref();
 
@@ -4315,6 +4496,8 @@ module.exports = {
   resolveItemCategories,
   mergeSearchItems,
   resolveImdbTitle,
+  extractDetailTokens,
+  extractAjaxMagnet,
   paginateItems,
   SUPPORTED_UI_LANGS,
   UI_I18N,
