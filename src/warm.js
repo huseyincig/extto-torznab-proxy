@@ -1,7 +1,7 @@
 const { getConfig, onConfigChange } = require("./config");
 const { log, warn, normalizeBaseUrl } = require("./utils");
 const { searchCache, clearExpiredCache } = require("./cache");
-const { getSessionState, getEffectiveBaseUrl, withSessionLock, destroySessionUnlocked } = require("./flaresolverr");
+const { getSessionState, getEffectiveBaseUrl, withSessionLock, withFsLock, destroySessionUnlocked } = require("./flaresolverr");
 const { buildBrowsePath } = require("./search-query");
 const { fetchBrowse } = require("./torznab");
 
@@ -233,11 +233,13 @@ function startBackgroundTimers() {
 
       if (state.sessionReady && idle > idleTimeoutMs) {
         log("[idle] destroying session after", config.idleTimeoutMinutes, "minutes");
-        await withSessionLock(async () => {
-          const fresh = getSessionState();
-          if (fresh.sessionReady && Date.now() - fresh.lastUsed > idleTimeoutMs) {
-            await destroySessionUnlocked();
-          }
+        await withFsLock(async () => {
+          await withSessionLock(async () => {
+            const fresh = getSessionState();
+            if (fresh.sessionReady && Date.now() - fresh.lastUsed > idleTimeoutMs) {
+              await destroySessionUnlocked();
+            }
+          });
         });
       }
     } catch (e) {

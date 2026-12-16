@@ -123,7 +123,14 @@ test("Built-in Stremio addon: auth, CORS, disable switch, and live stream resolu
     assert.deepEqual(data.streams[0].sources, ["tracker:udp://tracker.opentrackr.org:1337/announce"]);
     assert.equal(data.streams[1].infoHash, "08ada5a7a6183aae1e09d831df6748d566095a10");
 
-    // 5. Disabled switch returns 404
+    // 5. Malformed percent-encoding returns JSON 404 with CORS instead of 500
+    const badEncRes = await fetch(`http://127.0.0.1:${port}/stremio/%E0%A4%A/manifest.json`);
+    assert.equal(badEncRes.status, 404);
+    assert.equal(badEncRes.headers.get("access-control-allow-origin"), "*");
+    const badEncBody = await badEncRes.json();
+    assert.ok(badEncBody.error);
+
+    // 6. Disabled switch returns 404
     setConfigForTest({ stremioEnabled: false });
     const disRes = await fetch(`http://127.0.0.1:${port}/stremio/stremio-secret-key/manifest.json`);
     assert.equal(disRes.status, 404);

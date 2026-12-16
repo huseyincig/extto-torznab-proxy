@@ -1,3 +1,5 @@
+const crypto = require("crypto");
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -16,6 +18,42 @@ function error(...args) {
 
 function normalizeBaseUrl(s) {
   return String(s || "").trim().replace(/\/+$/, "");
+}
+
+function validateHttpUrl(raw) {
+  const cleaned = normalizeBaseUrl(raw);
+  if (!cleaned || /[\x00-\x1F\x7F]/.test(cleaned)) return "";
+  try {
+    const u = new URL(cleaned);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return cleaned;
+  } catch {
+    return "";
+  }
+}
+
+function redactUrlForLog(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(s);
+    if (u.username || u.password) {
+      u.username = "***";
+      u.password = "";
+      return u.toString().replace(/\/$/, "");
+    }
+    return s;
+  } catch {
+    return s.replace(/\/\/[^/\s@]+@/g, "//***@");
+  }
+}
+
+function constantTimeKeyMatch(provided, expected) {
+  if (!expected) return true;
+  const a = Buffer.from(String(provided || ""), "utf8");
+  const b = Buffer.from(String(expected), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 function xmlEscape(s) {
@@ -39,15 +77,21 @@ function safeFromCodePoint(cp, fallback) {
 }
 
 function decodeEntities(s) {
-  return String(s || "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (match, dec) => safeFromCodePoint(Number(dec), match))
-    .replace(/&#x([0-9a-f]+);/gi, (match, hex) => safeFromCodePoint(parseInt(hex, 16), match))
-    .replace(/&apos;/gi, "'")
-    .replace(/&quot;/gi, "\"")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
+  return String(s || "").replace(
+    /&(?:#(\d+)|#x([0-9a-f]+)|nbsp|apos|quot|lt|gt|amp);/gi,
+    (match, dec, hex) => {
+      if (dec !== undefined) return safeFromCodePoint(Number(dec), match);
+      if (hex !== undefined) return safeFromCodePoint(parseInt(hex, 16), match);
+      const lower = match.toLowerCase();
+      if (lower === "&nbsp;") return " ";
+      if (lower === "&apos;") return "'";
+      if (lower === "&quot;") return "\"";
+      if (lower === "&lt;") return "<";
+      if (lower === "&gt;") return ">";
+      if (lower === "&amp;") return "&";
+      return match;
+    }
+  );
 }
 
 function stripTags(s) {
@@ -92,10 +136,13 @@ function boolFromForm(v) {
   return v === "on" || v === "true" || v === "1";
 }
 
-function positiveInt(value, fallback, min = 1) {
+function positiveInt(value, fallback, min = 1, max = Infinity) {
   const n = Number(value);
-  if (!Number.isFinite(n) || n < min) return fallback;
-  return Math.floor(n);
+  if (!Number.isFinite(n)) return fallback;
+  const i = Math.floor(n);
+  if (i < min) return min;
+  if (Number.isFinite(max) && i > max) return max;
+  return i;
 }
 
 function send(res, status, type, body, extraHeaders = null) {
@@ -120,7 +167,7 @@ function formatFetchError(prefix, url, err) {
   }
 
   const detail = parts.join(" - ") || "unknown network error";
-  return new Error(`${prefix} at ${url}: ${detail}`, { cause: err });
+  return new Error(`${prefix} at ${redactUrlForLog(url)}: ${detail}`, { cause: err });
 }
 
 function getPublicBaseUrl(req, config, port) {
@@ -143,6 +190,9 @@ module.exports = {
   warn,
   error,
   normalizeBaseUrl,
+  validateHttpUrl,
+  redactUrlForLog,
+  constantTimeKeyMatch,
   xmlEscape,
   htmlEscape,
   safeFromCodePoint,

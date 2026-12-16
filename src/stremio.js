@@ -1,6 +1,5 @@
-const crypto = require("crypto");
 const { APP_VERSION, getConfig } = require("./config");
-const { warn, error, send } = require("./utils");
+const { warn, error, send, constantTimeKeyMatch } = require("./utils");
 const { normalizeImdbId } = require("./search-query");
 const { searchTorznabItems } = require("./torznab");
 const { extractInfoHashFromMagnet, resolveMagnetCached } = require("./magnet");
@@ -56,12 +55,12 @@ function formatStreamSize(bytes) {
   return n > 0 ? `${n} B` : "";
 }
 
-function constantTimeKeyMatch(provided, expected) {
-  if (!expected) return true;
-  const a = Buffer.from(String(provided || ""), "utf8");
-  const b = Buffer.from(String(expected), "utf8");
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+function safeDecodeSegment(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return null;
+  }
 }
 
 function parseStremioRoute(pathname, searchParams) {
@@ -74,27 +73,32 @@ function parseStremioRoute(pathname, searchParams) {
 
   const streamDirect = rest.match(/^stream\/(movie|series)\/(.+)\.json$/);
   if (streamDirect) {
+    const decodedId = safeDecodeSegment(streamDirect[2]);
+    if (decodedId === null) return null;
     return {
       route: "stream",
       type: streamDirect[1],
-      rawId: decodeURIComponent(streamDirect[2]),
+      rawId: decodedId,
       providedKey: searchParams.get("apikey") || ""
     };
   }
 
   const slashIdx = rest.indexOf("/");
   if (slashIdx > 0) {
-    pathKey = decodeURIComponent(rest.slice(0, slashIdx));
+    pathKey = safeDecodeSegment(rest.slice(0, slashIdx));
+    if (pathKey === null) return null;
     const afterKey = rest.slice(slashIdx + 1);
     if (afterKey === "manifest.json") {
       return { route: "manifest", providedKey: pathKey };
     }
     const streamWithKey = afterKey.match(/^stream\/(movie|series)\/(.+)\.json$/);
     if (streamWithKey) {
+      const decodedId = safeDecodeSegment(streamWithKey[2]);
+      if (decodedId === null) return null;
       return {
         route: "stream",
         type: streamWithKey[1],
-        rawId: decodeURIComponent(streamWithKey[2]),
+        rawId: decodedId,
         providedKey: pathKey
       };
     }

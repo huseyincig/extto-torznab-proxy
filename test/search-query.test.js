@@ -179,4 +179,21 @@ test("extractSearchInputs and buildBrowsePath: routes Sonarr/Radarr/Prowlarr RSS
   const tmdbOnly = srv.extractSearchInputs(new URLSearchParams("t=movie&tmdbid=12345"));
   assert.equal(tmdbOnly.unsupportedIdOnly, true);
   assert.equal(tmdbOnly.isRssSync, false);
+
+  // Disabled {ImdbId:...} brace token must NOT fall into RSS Sync
+  const prevImdb = srv.getConfig().enableImdbSearch;
+  try {
+    srv.setConfigForTest({ enableImdbSearch: false });
+    const braceDisabled = srv.extractSearchInputs(new URLSearchParams("t=movie&q={ImdbId:tt0903747}"));
+    assert.equal(braceDisabled.unsupportedIdOnly, true);
+    assert.equal(braceDisabled.isRssSync, false);
+  } finally {
+    srv.setConfigForTest({ enableImdbSearch: prevImdb });
+  }
+
+  // sort without order defaults order to desc, and with_adult counts as a filter
+  const sortOnly = srv.extractBrowseFilters(new URLSearchParams("t=search&sort=seed"));
+  assert.equal(sortOnly.order, "desc");
+  const adultOnly = srv.extractBrowseFilters(new URLSearchParams("t=search&with_adult=0"));
+  assert.equal(adultOnly.hasFilters, true);
 });

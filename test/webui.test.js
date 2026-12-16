@@ -68,8 +68,10 @@ test("applyEnvOverrides: applies FLARESOLVERR_URL, BASE_URL, PUBLIC_URL, SESSION
   assert.deepEqual(unchanged, base);
 });
 
-test("GET / Web UI: inline <script> parses cleanly without syntax errors and contains RSS URL builder before sticky actions", async () => {
+test("GET / Web UI: inline <script> parses cleanly, preserves custom baseUrl, and contains RSS URL builder before sticky actions", async () => {
   const vm = require("node:vm");
+  const prevBase = srv.getConfig().baseUrl;
+  srv.setConfigForTest({ baseUrl: "https://custom-mirror.example.org" });
   const server = srv.server;
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
@@ -86,6 +88,7 @@ test("GET / Web UI: inline <script> parses cleanly without syntax errors and con
     const rssIdx = html.indexOf('id="rssFeedUrl"');
     const actionsIdx = html.indexOf('class="actions"');
     assert.ok(rssIdx > 0 && actionsIdx > rssIdx, "RSS builder section must appear above sticky .actions bar");
+    assert.ok(html.includes('value="https://custom-mirror.example.org" selected'), "Custom baseUrl must be preserved as selected option");
     assert.ok(html.includes('name="fallbackBaseUrls"'), "Expected fallbackBaseUrls field in Web UI");
     assert.ok(html.includes('name="tryDirectFirst"'), "Expected tryDirectFirst checkbox in Web UI");
     assert.ok(html.includes('name="stremioEnabled"'), "Expected stremioEnabled checkbox in Web UI");
@@ -93,11 +96,14 @@ test("GET / Web UI: inline <script> parses cleanly without syntax errors and con
     assert.ok(html.includes('href="/extto_torznab_proxy.py"'), "Expected qBittorrent plugin download link in Web UI");
   } finally {
     await new Promise((r) => server.close(r));
+    srv.setConfigForTest({ baseUrl: prevBase });
   }
 });
 
-test("GET /qbittorrent-plugin.py: serves valid Python 3 qBittorrent plugin with embedded proxy URL and API key", async () => {
-  const { execFileSync } = require("node:child_process");
+test("GET /extto_torznab_proxy.py and /qbittorrent-plugin.py redirect: serves working Python 3 plugin with download_torrent", async () => {
+  const { execFile } = require("node:child_process");
+  const { promisify } = require("node:util");
+  const execFileAsync = promisify(execFile);
   const fs = require("node:fs");
   const os = require("node:os");
   const path = require("node:path");
@@ -108,8 +114,20 @@ test("GET /qbittorrent-plugin.py: serves valid Python 3 qBittorrent plugin with 
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
 
+  const mockRedirect = http.createServer((req, res) => {
+    res.writeHead(302, { Location: "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Demo" });
+    res.end();
+  });
+  await new Promise((r) => mockRedirect.listen(0, "127.0.0.1", r));
+  const mockPort = mockRedirect.address().port;
+
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/qbittorrent-plugin.py`);
+    // Legacy alias redirects to canonical /extto_torznab_proxy.py for qBittorrent Web-link installs
+    const aliasRes = await fetch(`http://127.0.0.1:${port}/qbittorrent-plugin.py`, { redirect: "manual" });
+    assert.equal(aliasRes.status, 302);
+    assert.equal(aliasRes.headers.get("location"), "/extto_torznab_proxy.py");
+
+    const res = await fetch(`http://127.0.0.1:${port}/extto_torznab_proxy.py`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get("content-disposition") || "", /extto_torznab_proxy\.py/);
     const py = await res.text();
@@ -119,15 +137,29 @@ test("GET /qbittorrent-plugin.py: serves valid Python 3 qBittorrent plugin with 
     assert.match(py, /def download_torrent\(self, info\)/);
     assert.match(py, /class _NoRedirectHandler/);
 
-    const tmpFile = path.join(os.tmpdir(), `extto_qbit_check_${Date.now()}.py`);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "extto_qbit_"));
+    const tmpFile = path.join(tmpDir, "extto_torznab_proxy.py");
     fs.writeFileSync(tmpFile, py);
     try {
-      execFileSync("python3", ["-m", "py_compile", tmpFile]);
+      await execFileAsync("python3", ["-m", "py_compile", tmpFile]);
+      const { stdout } = await execFileAsync("python3", ["-c", `
+import sys; sys.path.insert(0, ${JSON.stringify(tmpDir)})
+from extto_torznab_proxy import extto_torznab_proxy
+extto_torznab_proxy().download_torrent("http://127.0.0.1:${mockPort}/download?id=1&path=/a-1/")
+`]);
+      const parts = stdout.trim().split(" ");
+      assert.equal(parts.length, 2);
+      assert.equal(parts[0], "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Demo");
+
+      // qBittorrent v5.3+ novaprinter rejects unescaped '|' in link/desc_link/engine_url
+      assert.match(py, /"link": link\.replace\("\|", "%7C"\)/);
+      assert.match(py, /"desc_link": comments\.replace\("\|", "%7C"\)/);
     } finally {
-      fs.rmSync(tmpFile, { force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   } finally {
     await new Promise((r) => server.close(r));
+    await new Promise((r) => mockRedirect.close(r));
     srv.setConfigForTest(prev);
   }
 });

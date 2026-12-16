@@ -56,9 +56,19 @@ function parseSizeToBytes(s) {
 
   let numStr = m[1];
   if (numStr.includes(",") && numStr.includes(".")) {
-    numStr = numStr.replace(/,/g, "");
+    if (numStr.lastIndexOf(",") > numStr.lastIndexOf(".")) {
+      numStr = numStr.replace(/\./g, "").replace(",", ".");
+    } else {
+      numStr = numStr.replace(/,/g, "");
+    }
   } else if (numStr.includes(",")) {
-    numStr = numStr.replace(/,/g, ".");
+    if (/^\d{1,3}(?:,\d{3})+$/.test(numStr)) {
+      numStr = numStr.replace(/,/g, "");
+    } else if ((numStr.match(/,/g) || []).length === 1) {
+      numStr = numStr.replace(",", ".");
+    } else {
+      numStr = numStr.replace(/,/g, "");
+    }
   }
 
   const n = Number(numStr);
@@ -75,6 +85,15 @@ function parseSizeToBytes(s) {
     1;
 
   return Math.max(0, Math.floor(n * mult));
+}
+
+function subtractCalendarMonths(d, months) {
+  const totalMonths = d.getUTCFullYear() * 12 + d.getUTCMonth() - months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d.getUTCDate(), maxDay);
+  d.setUTCFullYear(targetYear, targetMonth, clampedDay);
 }
 
 function parseRelativeAge(lower, nowMs) {
@@ -129,10 +148,10 @@ function parseRelativeAge(lower, nowMs) {
       d.setTime(d.getTime() - amount * 7 * 86400 * 1000);
       hasDayOrLonger = true;
     } else if (unit.startsWith("mo")) {
-      d.setUTCMonth(d.getUTCMonth() - amount);
+      subtractCalendarMonths(d, amount);
       hasDayOrLonger = true;
     } else if (unit === "y" || unit.startsWith("yr") || unit.startsWith("year")) {
-      d.setUTCFullYear(d.getUTCFullYear() - amount);
+      subtractCalendarMonths(d, amount * 12);
       hasDayOrLonger = true;
     }
   }
@@ -302,7 +321,11 @@ function filterItemsByCategory(items, catParam = "") {
   const allowTv = rawCats.some(c => c >= 5000 && c < 6000 && c !== 5070);
 
   if (!allowMovies && !allowAnime && !allowTv) {
-    return items;
+    const requestedBuckets = new Set(rawCats.map(c => Math.floor(c / 1000) * 1000));
+    return items.filter(item => {
+      if (rawCats.includes(item.category)) return true;
+      return requestedBuckets.has(Math.floor(item.category / 1000) * 1000);
+    });
   }
 
   return items.filter(item => {
@@ -323,6 +346,10 @@ function resolveItemCategories(items, catParam = "", searchType = "") {
   const allowAnime = rawCats.some(c => c === 5070);
   const allowTv = rawCats.some(c => c >= 5000 && c < 6000 && c !== 5070);
   const t = String(searchType || "").toLowerCase();
+
+  if (rawCats.length > 0 && !allowMovies && !allowTv && !allowAnime) {
+    return items;
+  }
 
   return items.map(item => {
     if (!item || item.category !== 7000) {

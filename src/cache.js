@@ -6,7 +6,9 @@ const searchTokenCache = new Map();
 function setLimitedCache(map, key, value, maxItems, ttlMs) {
   const now = Date.now();
 
-  if (!map.has(key) && map.size >= maxItems) {
+  const limit = Math.max(1, Number(maxItems) || 1);
+
+  if (!map.has(key) && map.size >= limit) {
     for (const [k, v] of map.entries()) {
       if (now > v.expiresAt) {
         map.delete(k);
@@ -14,7 +16,7 @@ function setLimitedCache(map, key, value, maxItems, ttlMs) {
     }
   }
 
-  if (!map.has(key) && map.size >= maxItems) {
+  while (!map.has(key) && map.size >= limit) {
     let oldestKey = null;
     let oldestTime = Infinity;
 
@@ -26,9 +28,8 @@ function setLimitedCache(map, key, value, maxItems, ttlMs) {
       }
     }
 
-    if (oldestKey) {
-      map.delete(oldestKey);
-    }
+    if (oldestKey === null) break;
+    map.delete(oldestKey);
   }
 
   map.set(key, {

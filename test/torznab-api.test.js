@@ -4,8 +4,8 @@ const http = require("node:http");
 
 const srv = require("../server.js");
 
-test("APP_VERSION is 1.1.0", () => {
-  assert.equal(srv.APP_VERSION, "1.1.0");
+test("APP_VERSION is 1.1.1", () => {
+  assert.equal(srv.APP_VERSION, "1.1.1");
 });
 
 test("torznabCapsXml: exposes only Movies (2000), TV (5000), and Anime (5070) and respects enableImdbSearch toggle", () => {
@@ -111,8 +111,47 @@ test("handleDownload: rejects invalid id or protocol-relative/traversal path wit
 
     const r3 = await fetch(`http://127.0.0.1:${port}/download?id=123&path=/../etc/`);
     assert.equal(r3.status, 400);
+    const badPath2 = await fetch(`http://127.0.0.1:${port}/download?id=123&path=%2F%252e%252e%2Fsecret%2F`);
+    assert.equal(badPath2.status, 400);
   } finally {
     await new Promise((r) => server.close(r));
+  }
+});
+
+test("Security & Config hardening: 192-bit API key, bounded parseForm, CSRF guard, and while-loop cache eviction", async () => {
+  const key = srv.randomApiKey();
+  assert.equal(key.length, 48, "192-bit hex key must be 48 chars");
+
+  const prev = { ...srv.getConfig() };
+  try {
+    srv.setConfigForTest({ apiKey: "existing_secret_key", baseUrl: "https://extranet.torrentbay.st" });
+    const parsed = srv.parseForm("baseUrl=javascript%3Aalert(1)&apiKey=&warmIntervalMinutes=999999999&requestTimeoutMs=500&stremioMaxStreams=99");
+    assert.equal(parsed.baseUrl, "https://extranet.torrentbay.st");
+    assert.equal(parsed.apiKey, "existing_secret_key", "Empty apiKey form submit must not clear existing key");
+    assert.equal(parsed.warmIntervalMinutes, 1440);
+    assert.equal(parsed.requestTimeoutMs, 15000);
+    assert.equal(parsed.stremioMaxStreams, 25);
+
+    const m = new Map();
+    for (let i = 0; i < 5; i++) {
+      m.set(`k${i}`, { value: i, createdAt: i, lastHitAt: i, expiresAt: Date.now() + 60000, hits: 0 });
+    }
+    srv.setLimitedCache(m, "new", 99, 2, 60000);
+    assert.equal(m.size, 2, "setLimitedCache must shrink oversized maps to maxItems");
+
+    await new Promise((r) => srv.server.listen(0, "127.0.0.1", r));
+    const port = srv.server.address().port;
+    try {
+      const csrfRes = await fetch(`http://127.0.0.1:${port}/cache/clear`, {
+        method: "POST",
+        headers: { "sec-fetch-site": "cross-site", origin: "https://evil.example" }
+      });
+      assert.equal(csrfRes.status, 403);
+    } finally {
+      await new Promise((r) => srv.server.close(r));
+    }
+  } finally {
+    srv.setConfigForTest(prev);
   }
 });
 
@@ -447,6 +486,161 @@ test("Mirror failover, tryDirectFirst, and fast getSearchMagnet.php with detail-
     await Promise.all([
       new Promise(r => srv.server.close(r)),
       new Promise(r => primaryMirror.close(r)),
+      new Promise(r => backupMirror.close(r)),
+      new Promise(r => mockFs.close(r))
+    ]);
+    srv.setConfigForTest(prev);
+    srv.resetFailoverState();
+    clearAllCaches();
+  }
+});
+
+test("FlareSolverr HTTP 429 failover, cross-origin direct redirect blocking, and /session/reset + old sessionName cleanup", async () => {
+  const { clearAllCaches } = require("../src/cache");
+  const prev = { ...srv.getConfig() };
+  clearAllCaches();
+  srv.resetFailoverState();
+
+  const fsCommands = [];
+  let redirectTarget = "";
+
+  // Primary mirror returns HTTP 429 on FlareSolverr path and cross-origin 302 on direct path
+  const primaryMirror = http.createServer((req, res) => {
+    if (req.url.startsWith("/redirect-test")) {
+      res.writeHead(302, { location: redirectTarget });
+      return res.end();
+    }
+    if (req.url === "/same-origin-ok") {
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end("<html><body>Same Origin OK</body></html>");
+    }
+    res.writeHead(429, { "content-type": "text/html" });
+    res.end("<html><body>Rate Limited 429</body></html>");
+  });
+
+  // Unrelated external origin that must NEVER be followed by fetchHtmlDirect
+  let externalHitCount = 0;
+  const externalOrigin = http.createServer((req, res) => {
+    externalHitCount++;
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<html><body>INTERNAL SECRET</body></html>");
+  });
+
+  // Healthy backup mirror
+  const backupMirror = http.createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<html><table class="search-table"><tbody><tr>
+      <td><a class="torrent-title-link" href="/rate-limit-failover-2026-99001/">Rate.Limit.Failover.2026.1080p</a><a href="/movies/">Movies</a></td>
+      <td><span class="add-block">Size</span><span>2.5 GB</span></td>
+      <td>1</td>
+      <td><span class="add-block">Age</span><span title="16 December 2026">5 minutes</span></td>
+      <td><span class="add-block">Seeds</span><span>42</span></td>
+      <td><span class="add-block">Leechs</span><span>3</span></td>
+    </tr></tbody></table></html>`);
+  });
+
+  // Mock FlareSolverr that records session commands and returns upstream HTTP status verbatim
+  const mockFs = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", c => (body += c));
+    req.on("end", async () => {
+      const payload = JSON.parse(body || "{}");
+      fsCommands.push({ cmd: payload.cmd, session: payload.session, url: payload.url });
+      res.writeHead(200, { "content-type": "application/json" });
+      if (payload.cmd === "sessions.create" || payload.cmd === "sessions.destroy") {
+        return res.end(JSON.stringify({ status: "ok", session: payload.session }));
+      }
+      const upstream = await fetch(payload.url);
+      const html = await upstream.text();
+      return res.end(JSON.stringify({
+        status: "ok",
+        solution: {
+          url: payload.url,
+          status: upstream.status,
+          response: html,
+          cookies: [],
+          userAgent: "Mozilla/5.0"
+        }
+      }));
+    });
+  });
+
+  await Promise.all([
+    new Promise(r => primaryMirror.listen(0, "127.0.0.1", r)),
+    new Promise(r => externalOrigin.listen(0, "127.0.0.1", r)),
+    new Promise(r => backupMirror.listen(0, "127.0.0.1", r)),
+    new Promise(r => mockFs.listen(0, "127.0.0.1", r)),
+    new Promise(r => srv.server.listen(0, "127.0.0.1", r))
+  ]);
+
+  const primaryUrl = `http://127.0.0.1:${primaryMirror.address().port}`;
+  const externalUrl = `http://127.0.0.1:${externalOrigin.address().port}`;
+  const backupUrl = `http://127.0.0.1:${backupMirror.address().port}`;
+  const fsUrl = `http://127.0.0.1:${mockFs.address().port}/v1`;
+  const proxyPort = srv.server.address().port;
+
+  const { fetchHtmlDirect } = require("../src/flaresolverr");
+
+  try {
+    // 1. FlareSolverr HTTP 429 on primary mirror MUST fail over to backup mirror (and never cache 429 error page)
+    srv.setConfigForTest({
+      baseUrl: primaryUrl,
+      fallbackBaseUrls: [backupUrl],
+      flaresolverrUrl: fsUrl,
+      sessionName: "sess_alpha",
+      apiKey: "",
+      tryDirectFirst: false
+    });
+
+    const r429 = await fetch(`http://127.0.0.1:${proxyPort}/api?t=search&q=RateLimitTest&o=json`);
+    assert.equal(r429.status, 200);
+    const j429 = await r429.json();
+    assert.equal(j429.channel.item.length, 1);
+    assert.equal(j429.channel.item[0].title, "Rate Limit Failover 2026 1080p");
+    assert.equal(srv.getEffectiveBaseUrl(), backupUrl);
+
+    // 2. fetchHtmlDirect MUST block cross-origin 302 redirects and NEVER hit externalOrigin
+    redirectTarget = `${externalUrl}/secret`;
+    await assert.rejects(
+      () => fetchHtmlDirect(`${primaryUrl}/redirect-test`),
+      /cross-origin redirect blocked/i
+    );
+    assert.equal(externalHitCount, 0);
+
+    // 3. fetchHtmlDirect MUST allow same-origin 302 redirects
+    redirectTarget = "/same-origin-ok";
+    const sameRes = await fetchHtmlDirect(`${primaryUrl}/redirect-test`);
+    assert.match(sameRes.html, /Same Origin OK/);
+
+    // 4. Changing sessionName and calling POST /session/reset MUST destroy old sessionName AND create new sessionName
+    fsCommands.length = 0;
+    srv.setConfigForTest({
+      baseUrl: primaryUrl,
+      fallbackBaseUrls: [backupUrl],
+      flaresolverrUrl: fsUrl,
+      sessionName: "sess_beta",
+      apiKey: "",
+      tryDirectFirst: false
+    });
+
+    const rReset = await fetch(`http://127.0.0.1:${proxyPort}/session/reset`, { method: "POST" });
+    assert.equal(rReset.status, 200);
+    const jReset = await rReset.json();
+    assert.equal(jReset.ok, true);
+    assert.equal(jReset.sessionReset, true);
+    const healthAfterReset = await (await fetch(`http://127.0.0.1:${proxyPort}/health`)).json();
+    assert.equal(healthAfterReset.sessionReady, true);
+    assert.equal(healthAfterReset.sessionName, "sess_beta");
+
+    const destroyed = fsCommands.filter(c => c.cmd === "sessions.destroy").map(c => c.session);
+    const created = fsCommands.filter(c => c.cmd === "sessions.create").map(c => c.session);
+    assert.ok(destroyed.includes("sess_alpha"), `expected old sess_alpha to be destroyed, got: ${JSON.stringify(destroyed)}`);
+    assert.ok(created.includes("sess_beta"), `expected new sess_beta to be created, got: ${JSON.stringify(created)}`);
+  } finally {
+    await Promise.all([
+      new Promise(r => srv.server.close(r)),
+      new Promise(r => primaryMirror.close(r)),
+      new Promise(r => externalOrigin.close(r)),
       new Promise(r => backupMirror.close(r)),
       new Promise(r => mockFs.close(r))
     ]);

@@ -80,7 +80,7 @@ function normalizeMagnet(value) {
     throw new Error("invalid magnet URI: missing magnet:? prefix");
   }
 
-  magnet = magnet.replace(/[^\x21-\x7E]/g, (ch) => (ch === " " ? "%20" : encodeURIComponent(ch)));
+  magnet = magnet.replace(/[^\x21-\x7E]/gu, (ch) => (ch === " " ? "%20" : encodeURIComponent(ch)));
 
   return magnet;
 }
@@ -284,18 +284,23 @@ async function resolveMagnetCached(id, relPath) {
   });
 }
 
+function isValidDownloadPath(relPath) {
+  if (!relPath || !relPath.startsWith("/") || relPath.startsWith("//") || !relPath.endsWith("/")) {
+    return false;
+  }
+  if (/[\x00-\x1F\x7F\\?#]/.test(relPath)) return false;
+  if (/%(?:2e|2f|5c|00)/i.test(relPath)) return false;
+  const segments = relPath.split("/").filter(Boolean);
+  if (!segments.length) return false;
+  if (segments.some(seg => seg === "." || seg === ".." || seg.includes(".."))) return false;
+  return true;
+}
+
 async function handleDownload(req, res, u) {
   const id = u.searchParams.get("id") || "";
   const relPath = u.searchParams.get("path") || "";
 
-  if (
-    !/^\d+$/.test(id) ||
-    !relPath ||
-    !relPath.startsWith("/") ||
-    relPath.startsWith("//") ||
-    relPath.includes("..") ||
-    !relPath.endsWith("/")
-  ) {
+  if (!/^\d+$/.test(id) || !isValidDownloadPath(relPath)) {
     return send(res, 400, "text/plain; charset=utf-8", "bad download parameters");
   }
 
@@ -308,7 +313,7 @@ async function handleDownload(req, res, u) {
     return res.end();
   } catch (err) {
     warn("[download] failed to resolve or normalize magnet for", id, ":", err.message || err);
-    return send(res, 502, "text/plain; charset=utf-8", "failed to resolve upstream magnet: " + (err.message || err));
+    return send(res, 502, "text/plain; charset=utf-8", "failed to resolve upstream magnet");
   }
 }
 

@@ -530,9 +530,19 @@ select:focus {
   color: #fecaca;
 }
 
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  align-items: center;
+}
+
 @media (max-width: 900px) {
   .hero, .grid, .status-grid, .check-row { grid-template-columns: 1fr; }
   .copy-line { grid-template-columns: 1fr; }
+  .quick-title, .section-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .header-actions { flex-wrap: wrap; white-space: normal; width: 100%; }
   .actions { justify-content: stretch; }
   .actions .btn { flex: 1; }
   .refresh-box { width: 100%; justify-content: space-between; }

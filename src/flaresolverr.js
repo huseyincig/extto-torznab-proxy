@@ -1,11 +1,13 @@
 const { getConfig, onConfigChange, parseFallbackBaseUrls } = require("./config");
 const { log, warn, normalizeBaseUrl, formatFetchError } = require("./utils");
-const { searchCache, searchTokenCache } = require("./cache");
+const { searchCache, magnetCache, searchTokenCache } = require("./cache");
 
 const FAILOVER_TTL_MS = 15 * 60 * 1000;
 const DIRECT_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 let sessionReady = false;
+let activeSessionName = "";
+let pendingDestroySessionName = "";
 let sessionPending = 0;
 let sessionBusy = false;
 let fsPending = 0;
@@ -28,6 +30,9 @@ onConfigChange((prev, next) => {
     prev.flaresolverrUrl !== next.flaresolverrUrl ||
     prev.sessionName !== next.sessionName
   ) {
+    if (prev.sessionName && prev.sessionName !== next.sessionName && activeSessionName === prev.sessionName) {
+      pendingDestroySessionName = prev.sessionName;
+    }
     sessionReady = false;
   }
 
@@ -35,6 +40,10 @@ onConfigChange((prev, next) => {
     activeFailoverBase = "";
     activeFailoverUntil = 0;
     searchTokenCache.clear();
+  }
+
+  if (baseChanged) {
+    magnetCache.clear();
   }
 
   if (baseChanged || publicChanged) {
@@ -171,17 +180,33 @@ async function fsCall(payload) {
   return json;
 }
 
-async function destroySessionUnlocked() {
+async function destroySessionUnlocked(targetName = "") {
   const config = getConfig();
-  try {
-    await fsCall({
-      cmd: "sessions.destroy",
-      session: config.sessionName
-    });
-  } catch (e) {
-    warn("[session] destroy ignored:", e.message || e);
+  const names = [];
+  if (pendingDestroySessionName) {
+    names.push(pendingDestroySessionName);
+    pendingDestroySessionName = "";
+  }
+  const primaryName = targetName || activeSessionName || config.sessionName;
+  if (primaryName && !names.includes(primaryName)) {
+    names.push(primaryName);
+  }
+  if (config.sessionName && !names.includes(config.sessionName)) {
+    names.push(config.sessionName);
   }
 
+  for (const name of names) {
+    try {
+      await fsCall({
+        cmd: "sessions.destroy",
+        session: name
+      });
+    } catch (e) {
+      warn("[session] destroy ignored:", e.message || e);
+    }
+  }
+
+  activeSessionName = "";
   sessionReady = false;
 }
 
@@ -192,6 +217,7 @@ async function createSessionUnlocked() {
     session: config.sessionName
   });
 
+  activeSessionName = config.sessionName;
   sessionReady = true;
   lastUsed = Date.now();
 
@@ -338,24 +364,64 @@ function isUpstreamChallengeResponse(res, html = "") {
   return isCloudflareChallengeHtml(html);
 }
 
+function isAllowedUpstreamRedirect(nextUrl, allowedOrigins) {
+  try {
+    const parsed = new URL(nextUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return allowedOrigins.has(parsed.origin);
+  } catch {
+    return false;
+  }
+}
+
 async function fetchHtmlDirect(targetUrl) {
   const config = getConfig();
   const timeoutMs = Math.min(Math.max(Number(config.requestTimeoutMs || 120000), 10000), 25000);
   lastUsed = Date.now();
 
+  const allowedOrigins = new Set();
+  for (const cand of getCandidateBaseUrls(config)) {
+    try { allowedOrigins.add(new URL(cand).origin); } catch {}
+  }
+  try { allowedOrigins.add(new URL(targetUrl).origin); } catch {}
+
+  let currentUrl = targetUrl;
   let r;
-  try {
-    r = await fetch(targetUrl, {
-      method: "GET",
-      headers: {
-        "user-agent": DIRECT_USER_AGENT,
-        "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "accept-language": "en-US,en;q=0.9"
-      },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-  } catch (e) {
-    throw formatFetchError("Direct upstream fetch failed", targetUrl, e);
+  for (let hop = 0; hop <= 3; hop++) {
+    try {
+      r = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        headers: {
+          "user-agent": DIRECT_USER_AGENT,
+          "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "accept-language": "en-US,en;q=0.9"
+        },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+    } catch (e) {
+      throw formatFetchError("Direct upstream fetch failed", currentUrl, e);
+    }
+
+    if (r.status >= 300 && r.status < 400) {
+      const loc = r.headers.get("location") || "";
+      await r.body?.cancel?.();
+      if (!loc || hop === 3) {
+        throw new Error(`Direct fetch blocked redirect: HTTP ${r.status}`);
+      }
+      let nextUrl;
+      try {
+        nextUrl = new URL(loc, currentUrl).toString();
+      } catch {
+        throw new Error(`Direct fetch invalid redirect target: HTTP ${r.status}`);
+      }
+      if (!isAllowedUpstreamRedirect(nextUrl, allowedOrigins)) {
+        throw new Error(`Direct fetch cross-origin redirect blocked: HTTP ${r.status}`);
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+    break;
   }
 
   if (String(r.headers.get("cf-mitigated") || "").toLowerCase() === "challenge") {
@@ -414,7 +480,7 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
     if (!pageRes || !pageRes.solution || !pageRes.solution.response) {
       throw new Error("empty html response");
     }
-    if (Number(pageRes.solution.status) >= 500) {
+    if (Number(pageRes.solution.status) >= 400) {
       throw new Error(`upstream HTTP ${pageRes.solution.status}`);
     }
   } catch (e) {
@@ -436,7 +502,7 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
   if (!html) {
     throw new Error("empty html response");
   }
-  if (Number(solution.status) >= 500) {
+  if (Number(solution.status) >= 400) {
     throw new Error(`upstream HTTP ${solution.status}`);
   }
   if (isCloudflareChallengeHtml(html)) {

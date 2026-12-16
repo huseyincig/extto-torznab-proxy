@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const { APP_VERSION, normalizeMagnet } = require("../server.js");
 
-test("APP_VERSION is 1.1.0", () => {
-  assert.equal(APP_VERSION, "1.1.0");
+test("APP_VERSION is 1.1.1", () => {
+  assert.equal(APP_VERSION, "1.1.1");
 });
 
 test("normalizeMagnet: preserves standard valid magnet URIs", () => {
@@ -21,11 +21,11 @@ test("normalizeMagnet: strips trailing and embedded CR, LF and control character
   assert.equal(result.includes("\n"), false);
 });
 
-test("normalizeMagnet: percent-encodes unencoded non-ASCII characters in display name", () => {
-  const input = "magnet:?xt=urn:btih:12345&dn=Film Şahane (2024)";
+test("normalizeMagnet: percent-encodes unencoded non-ASCII and non-BMP emoji characters safely", () => {
+  const input = "magnet:?xt=urn:btih:12345&dn=Film Şahane 🎬 (2024)";
   const result = normalizeMagnet(input);
-  // Non-ASCII and spaces should be safely encoded
-  assert.equal(result, "magnet:?xt=urn:btih:12345&dn=Film%20%C5%9Eahane%20(2024)");
+  // Non-ASCII, emoji surrogate pairs, and spaces should be safely encoded without URIError
+  assert.equal(result, "magnet:?xt=urn:btih:12345&dn=Film%20%C5%9Eahane%20%F0%9F%8E%AC%20(2024)");
   // Verify all characters are printable ASCII (33 to 126)
   assert.match(result, /^[\x21-\x7E]+$/);
 });

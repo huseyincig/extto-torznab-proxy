@@ -119,7 +119,7 @@ function extractBrowseFilters(params) {
   const sort = SORT_FIELD_ALIASES[rawSort] || "";
 
   const rawOrder = String(params.get("order") || "").trim().toLowerCase();
-  const order = rawOrder === "asc" || rawOrder === "desc" ? rawOrder : "";
+  const order = rawOrder === "asc" || rawOrder === "desc" ? rawOrder : (sort ? "desc" : "");
 
   const rawAge = String(params.get("age") ?? "").trim();
   const age = /^[0-4]$/.test(rawAge) ? rawAge : "";
@@ -147,7 +147,7 @@ function extractBrowseFilters(params) {
     withAdult = "0";
   }
 
-  const hasFilters = Boolean(userNick || sort || order || age || extCat || subCat || page);
+  const hasFilters = Boolean(userNick || sort || order || age || extCat || subCat || page || withAdult);
 
   return {
     userNick,
@@ -192,12 +192,16 @@ function extractSearchInputs(params) {
   const rawImdbParam = imdbEnabled ? anyImdbParam : "";
   let rawQ = String(params.get("q") || params.get("search") || "").trim();
   let extractedImdb = "";
+  let hadIgnoredImdbToken = false;
 
   if (rawQ) {
     const braceMatch = rawQ.match(/\{ImdbId:\s*([^}]*)\}/i);
     if (braceMatch) {
       if (imdbEnabled) {
         extractedImdb = normalizeImdbId(braceMatch[1]);
+        if (!extractedImdb) hadIgnoredImdbToken = true;
+      } else {
+        hadIgnoredImdbToken = true;
       }
       rawQ = rawQ.replace(braceMatch[0], " ").replace(/\s+/g, " ").trim();
     } else if (imdbEnabled) {
@@ -219,7 +223,7 @@ function extractSearchInputs(params) {
     k => String(params.get(k) || "").trim().length > 0
   );
   const hasDisabledImdbOnly = !imdbEnabled && Boolean(anyImdbParam);
-  const unsupportedIdOnly = !rawQ && !imdbId && !filters.hasFilters && (hasOtherExternalId || hasDisabledImdbOnly);
+  const unsupportedIdOnly = !rawQ && !imdbId && !filters.hasFilters && (hasOtherExternalId || hasDisabledImdbOnly || hadIgnoredImdbToken);
 
   const tvToken = unsupportedIdOnly ? "" : buildTvToken(params);
   const isRssSync = !rawQ && !imdbId && !tvToken && !unsupportedIdOnly && !filters.hasFilters;

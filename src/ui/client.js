@@ -4,8 +4,11 @@
   var supportedLangs = boot.supportedLangs || ["en"];
   var en = i18n.en;
 
-  if (window.location.search.indexOf("saved=1") >= 0) {
-    window.history.replaceState(null, "", "/");
+  if (new URLSearchParams(window.location.search).get("saved") === "1") {
+    var cleanParams = new URLSearchParams(window.location.search);
+    cleanParams.delete("saved");
+    var nextSearch = cleanParams.toString();
+    window.history.replaceState(null, "", window.location.pathname + (nextSearch ? "?" + nextSearch : ""));
   }
 
   function detectBrowserLang() {
@@ -132,6 +135,11 @@
       feedOpenEl.href = "/api?" + params.join("&");
     }
 
+    var quickApiKeyEl = document.getElementById("apiKey");
+    if (quickApiKeyEl && apiKeyEl) {
+      quickApiKeyEl.textContent = keyVal;
+    }
+
     var stremioUrlEl = document.getElementById("stremioManifestUrl");
     var stremioInstallEl = document.getElementById("stremioInstallBtn");
     var stremioPath = keyVal ? ("/stremio/" + encodeURIComponent(keyVal) + "/manifest.json") : "/stremio/manifest.json";
@@ -144,6 +152,7 @@
         ? stremioFullUrl.slice(8)
         : (stremioFullUrl.indexOf("http://") === 0 ? stremioFullUrl.slice(7) : stremioFullUrl);
       stremioInstallEl.href = "stremio://" + stremioNoProto;
+      stremioInstallEl.removeAttribute("target");
     }
   }
 
@@ -199,14 +208,17 @@
   }
 
   document.querySelectorAll("[data-copy]").forEach(function (btn) {
+    var resetTimer = null;
     btn.addEventListener("click", async function () {
       var id = btn.getAttribute("data-copy");
       var el = document.getElementById(id);
       if (!el) return;
 
-      var text = el.textContent.trim();
-      var oldText = btn.textContent;
+      if (!btn.dataset.originalText) {
+        btn.dataset.originalText = btn.textContent;
+      }
 
+      var text = el.textContent.trim();
       var ok = await copyText(text);
 
       if (ok) {
@@ -215,8 +227,12 @@
         btn.textContent = dict.copyFailed || "Failed";
       }
 
-      setTimeout(function () {
-        btn.textContent = oldText;
+      if (resetTimer) {
+        clearTimeout(resetTimer);
+      }
+      resetTimer = setTimeout(function () {
+        btn.textContent = btn.dataset.originalText || dict.copy || "Copy";
+        resetTimer = null;
       }, 1200);
     });
   });
@@ -283,7 +299,9 @@
         cancelBtn.removeEventListener("click", onCancel);
         overlay.removeEventListener("click", onOverlay);
         document.removeEventListener("keydown", onKey);
-        armRefresh();
+        if (!value) {
+          armRefresh();
+        }
         resolve(value);
       }
 
@@ -320,6 +338,8 @@
     if (!confirmed) return;
 
     try {
+      actionBusy = true;
+      pauseRefresh();
       setBusy(btn, true);
       showToast(dict.running || "Running...", "");
 
@@ -341,16 +361,20 @@
     } catch (e) {
       showToast((dict.actionFailed || "Action failed") + ": " + e.message, "err");
     } finally {
+      actionBusy = false;
       setBusy(btn, false);
+      armRefresh();
     }
   };
 
   window.manualWarmAction = async function (btn) {
     try {
+      actionBusy = true;
+      pauseRefresh();
       setBusy(btn, true);
       showToast((dict.running || "Running...") + " /warm", "");
 
-      var j = await callJson("/warm");
+      var j = await callJson("/warm", { method: "POST" });
 
       showToast((dict.warmOk || "Warm completed") + ": " + (j.durationSeconds || 0) + "s " + (j.state || ""), "ok");
 
@@ -358,7 +382,9 @@
         window.location.reload();
       }, 900);
     } catch (e) {
+      actionBusy = false;
       showToast((dict.actionFailed || "Action failed") + ": " + e.message, "err");
+      armRefresh();
     } finally {
       setBusy(btn, false);
     }
@@ -366,10 +392,12 @@
 
   window.clearCacheAction = async function (btn) {
     try {
+      actionBusy = true;
+      pauseRefresh();
       setBusy(btn, true);
       showToast((dict.running || "Running...") + " /cache/clear", "");
 
-      var j = await callJson("/cache/clear");
+      var j = await callJson("/cache/clear", { method: "POST" });
 
       showToast((dict.cacheClearOk || "Cache cleared") + ": search=" + (j.clearedSearches || 0) + ", magnet=" + (j.clearedMagnets || 0), "ok");
 
@@ -377,7 +405,9 @@
         window.location.reload();
       }, 900);
     } catch (e) {
+      actionBusy = false;
       showToast((dict.actionFailed || "Action failed") + ": " + e.message, "err");
+      armRefresh();
     } finally {
       setBusy(btn, false);
     }
@@ -388,10 +418,12 @@
 
   window.sessionResetAction = async function (btn) {
     try {
+      actionBusy = true;
+      pauseRefresh();
       setBusy(btn, true);
       showToast((dict.running || "Running...") + " /session/reset", "");
 
-      var j = await callJson("/session/reset");
+      var j = await callJson("/session/reset", { method: "POST" });
 
       showToast((dict.sessionResetOk || "Session reset completed"), "ok");
 
@@ -399,7 +431,9 @@
         window.location.reload();
       }, 900);
     } catch (e) {
+      actionBusy = false;
       showToast((dict.actionFailed || "Action failed") + ": " + e.message, "err");
+      armRefresh();
     } finally {
       setBusy(btn, false);
     }
@@ -408,6 +442,15 @@
   var refreshEnabled = document.getElementById("autoRefreshEnabled");
   var refreshSeconds = document.getElementById("autoRefreshSeconds");
   var refreshTimer = null;
+  var formDirty = false;
+  var actionBusy = false;
+
+  function pauseRefresh() {
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+  }
 
   function getRefreshSeconds() {
     var n = parseInt(refreshSeconds && refreshSeconds.value ? refreshSeconds.value : "10", 10);
@@ -424,18 +467,31 @@
   }
 
   function armRefresh() {
-    if (refreshTimer) {
-      clearTimeout(refreshTimer);
-      refreshTimer = null;
-    }
+    pauseRefresh();
 
     saveRefreshPrefs();
 
-    if (!refreshEnabled || !refreshEnabled.checked) return;
+    if (!refreshEnabled || !refreshEnabled.checked || formDirty || actionBusy) return;
 
     refreshTimer = setTimeout(function () {
       window.location.reload();
     }, getRefreshSeconds() * 1000);
+  }
+
+  var settingsForm = document.querySelector('form[action="/settings"]');
+  if (settingsForm) {
+    settingsForm.addEventListener("input", function (e) {
+      if (e.target && e.target.name) {
+        formDirty = true;
+        pauseRefresh();
+      }
+    });
+    settingsForm.addEventListener("change", function (e) {
+      if (e.target && e.target.name) {
+        formDirty = true;
+        pauseRefresh();
+      }
+    });
   }
 
   try {

@@ -25,6 +25,9 @@ function settingsHtml(message = "") {
 
   const publicUrlValue = c.publicUrl || "";
   const apiKey = c.apiKey || "";
+  const currentBaseUrl = normalizeBaseUrl(c.baseUrl);
+  const presetBaseUrls = ["https://extranet.torrentbay.st", "https://ext.to"];
+  const hasCustomBaseUrl = Boolean(currentBaseUrl) && !presetBaseUrls.includes(currentBaseUrl);
   const currentWarmSeconds = getCurrentWarmSeconds();
   const currentWarmState = getCurrentWarmState();
   const lastWarmAgeSeconds = lastWarm && lastWarm.ok && lastWarm.at
@@ -36,6 +39,7 @@ function settingsHtml(message = "") {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1020'/%3E%3Cpath d='M18 20h28v6H25v7h18v6H25v7h21v6H18z' fill='%235eead4'/%3E%3C/svg%3E">
   <title>EXT Torznab Proxy</title>
   <style>
 ${UI_STYLES}
@@ -57,8 +61,8 @@ ${UI_STYLES}
     <div class="quick-card">
       <div class="quick-title">
         <h2 data-i18n="prowlarrInfo">Prowlarr Generic Torznab</h2>
-        <div style="display:flex;gap:8px;flex-shrink:0;white-space:nowrap;">
-          <a id="stremioInstallBtn" class="btn small secondary" href="${apiKey ? `/stremio/${encodeURIComponent(apiKey)}/manifest.json` : "/stremio/manifest.json"}" target="_blank" data-i18n="stremioInstall">Stremio</a>
+        <div class="header-actions">
+          <a id="stremioInstallBtn" class="btn small secondary" href="${apiKey ? `/stremio/${encodeURIComponent(apiKey)}/manifest.json` : "/stremio/manifest.json"}" data-i18n="stremioInstall">Stremio</a>
           <a class="btn small secondary" href="/api?t=caps" target="_blank" data-i18n="caps">Caps</a>
         </div>
       </div>
@@ -108,10 +112,11 @@ ${UI_STYLES}
 
       <div class="grid">
         <div class="field">
-          <label data-i18n="baseUrl">Base URL</label>
-          <select name="baseUrl">
-            <option value="https://extranet.torrentbay.st" ${normalizeBaseUrl(c.baseUrl) === "https://extranet.torrentbay.st" ? "selected" : ""}>https://extranet.torrentbay.st</option>
-            <option value="https://ext.to" ${normalizeBaseUrl(c.baseUrl) === "https://ext.to" ? "selected" : ""}>https://ext.to</option>
+          <label for="baseUrlSelect" data-i18n="baseUrl">Base URL</label>
+          <select id="baseUrlSelect" name="baseUrl">
+            <option value="https://extranet.torrentbay.st" ${currentBaseUrl === "https://extranet.torrentbay.st" ? "selected" : ""}>https://extranet.torrentbay.st</option>
+            <option value="https://ext.to" ${currentBaseUrl === "https://ext.to" ? "selected" : ""}>https://ext.to</option>
+            ${hasCustomBaseUrl ? `<option value="${htmlEscape(currentBaseUrl)}" selected>${htmlEscape(currentBaseUrl)}</option>` : ""}
           </select>
           <div class="hint" data-i18n="baseUrlHint">Target EXT site domain used internally by the proxy.</div>
         </div>
@@ -268,7 +273,7 @@ ${UI_STYLES}
           <h2 data-i18n="rssBuilderTitle">RSS &amp; Filtered Feed URL Builder (qBittorrent / RSS)</h2>
           <p class="section-desc" data-i18n="rssBuilderDesc">Build custom Torznab RSS feed URLs filtered by uploader, category, sort order or age without changing your global Prowlarr settings.</p>
         </div>
-        <div style="display:flex;gap:8px;flex-shrink:0;white-space:nowrap;align-items:center;">
+        <div class="header-actions">
           <a id="qbitPluginDownload" class="btn small secondary" href="/extto_torznab_proxy.py" download="extto_torznab_proxy.py" data-i18n="downloadQbitPlugin">qBittorrent Plugin (.py)</a>
           <a id="rssFeedOpen" class="btn small secondary" href="/api?t=search" target="_blank" data-i18n="rssOpenXml">Open XML</a>
         </div>

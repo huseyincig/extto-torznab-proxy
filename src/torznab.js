@@ -1,5 +1,5 @@
 const { getConfig, APP_VERSION } = require("./config");
-const { log, warn, error, xmlEscape, send } = require("./utils");
+const { log, warn, error, xmlEscape, send, constantTimeKeyMatch } = require("./utils");
 const {
   searchCache,
   magnetCache,
@@ -109,7 +109,10 @@ async function resolveImdbTitle(imdbId) {
       signal: AbortSignal.timeout(5000)
     });
 
-    if (!r.ok) return null;
+    if (!r.ok) {
+      await r.body?.cancel?.();
+      return null;
+    }
 
     const json = await r.json();
     const list = Array.isArray(json && json.d) ? json.d : [];
@@ -307,8 +310,7 @@ function torznabResultsJson(items, defaultImdbId = "") {
 
 function apiKeyOk(params) {
   const config = getConfig();
-  if (!config.apiKey) return true;
-  return params.get("apikey") === config.apiKey;
+  return constantTimeKeyMatch(params.get("apikey") || "", config.apiKey || "");
 }
 
 function sendTorznabError(res, status, code, description, isJson) {

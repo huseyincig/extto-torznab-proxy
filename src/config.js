@@ -1,10 +1,10 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { error, normalizeBaseUrl, boolFromForm, positiveInt } = require("./utils");
+const { error, normalizeBaseUrl, validateHttpUrl, boolFromForm, positiveInt } = require("./utils");
 
 const PORT = Number(process.env.PORT || "8998");
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.1.1";
 const CONFIG_DIR = process.env.CONFIG_DIR || "/config";
 const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
 
@@ -46,9 +46,8 @@ function parseFallbackBaseUrls(value) {
   const seen = new Set();
   const out = [];
   for (const item of rawList) {
-    const norm = normalizeBaseUrl(item);
-    if (!norm || !/^https?:\/\/[^/\s]+/i.test(norm)) continue;
-    if (seen.has(norm)) continue;
+    const norm = validateHttpUrl(item);
+    if (!norm || seen.has(norm)) continue;
     seen.add(norm);
     out.push(norm);
   }
@@ -82,7 +81,7 @@ function ensureConfigDir() {
 }
 
 function randomApiKey() {
-  return crypto.randomBytes(18).toString("hex");
+  return crypto.randomBytes(24).toString("hex");
 }
 
 function applyEnvOverrides(cfg, env = process.env) {
@@ -90,16 +89,19 @@ function applyEnvOverrides(cfg, env = process.env) {
   if (!env) return next;
 
   if (typeof env.FLARESOLVERR_URL === "string" && env.FLARESOLVERR_URL.trim()) {
-    next.flaresolverrUrl = env.FLARESOLVERR_URL.trim();
+    const validFs = validateHttpUrl(env.FLARESOLVERR_URL);
+    if (validFs) next.flaresolverrUrl = validFs;
   }
   if (typeof env.BASE_URL === "string" && env.BASE_URL.trim()) {
-    next.baseUrl = normalizeBaseUrl(env.BASE_URL.trim());
+    const validBase = validateHttpUrl(env.BASE_URL);
+    if (validBase) next.baseUrl = validBase;
   }
   if (typeof env.FALLBACK_BASE_URLS === "string") {
     next.fallbackBaseUrls = parseFallbackBaseUrls(env.FALLBACK_BASE_URLS);
   }
   if (typeof env.PUBLIC_URL === "string" && env.PUBLIC_URL.trim()) {
-    next.publicUrl = normalizeBaseUrl(env.PUBLIC_URL.trim());
+    const validPub = validateHttpUrl(env.PUBLIC_URL);
+    if (validPub) next.publicUrl = validPub;
   }
   if (typeof env.SESSION_NAME === "string" && env.SESSION_NAME.trim()) {
     next.sessionName = env.SESSION_NAME.trim();
@@ -176,10 +178,18 @@ function saveConfig(next) {
 
 function parseForm(body) {
   const p = new URLSearchParams(body);
-  const baseUrl = normalizeBaseUrl(p.get("baseUrl")) || config.baseUrl || DEFAULT_CONFIG.baseUrl;
-  const flaresolverrUrl = String(p.get("flaresolverrUrl") || "").trim() || config.flaresolverrUrl || DEFAULT_CONFIG.flaresolverrUrl;
+  const rawBaseUrl = p.has("baseUrl") ? validateHttpUrl(p.get("baseUrl")) : "";
+  const baseUrl = rawBaseUrl || config.baseUrl || DEFAULT_CONFIG.baseUrl;
+  const rawFsUrl = p.has("flaresolverrUrl") ? validateHttpUrl(p.get("flaresolverrUrl")) : "";
+  const flaresolverrUrl = rawFsUrl || config.flaresolverrUrl || DEFAULT_CONFIG.flaresolverrUrl;
+  const rawPublicUrl = p.has("publicUrl") ? String(p.get("publicUrl") || "").trim() : null;
+  const publicUrl = rawPublicUrl === null
+    ? (config.publicUrl || "")
+    : (rawPublicUrl === "" ? "" : (validateHttpUrl(rawPublicUrl) || config.publicUrl || ""));
   const sessionName = String(p.get("sessionName") || "").trim() || config.sessionName || DEFAULT_CONFIG.sessionName;
   const warmQuery = String(p.get("warmQuery") || "").trim() || config.warmQuery || DEFAULT_CONFIG.warmQuery;
+  const submittedKey = String(p.get("apiKey") ?? "").trim();
+  const apiKey = submittedKey || config.apiKey || randomApiKey();
   const fallbackBaseUrls = p.has("fallbackBaseUrls")
     ? parseFallbackBaseUrls(p.get("fallbackBaseUrls"))
     : parseFallbackBaseUrls(config.fallbackBaseUrls);
@@ -187,26 +197,26 @@ function parseForm(body) {
   return {
     baseUrl,
     fallbackBaseUrls,
-    publicUrl: normalizeBaseUrl(p.get("publicUrl")),
+    publicUrl,
     flaresolverrUrl,
     sessionName,
-    apiKey: String(p.get("apiKey") ?? "").trim(),
+    apiKey,
     withAdult: boolFromForm(p.get("withAdult")),
     stripSeasonFromSearch: boolFromForm(p.get("stripSeasonFromSearch")),
     enableImdbSearch: boolFromForm(p.get("enableImdbSearch")),
     tryDirectFirst: boolFromForm(p.get("tryDirectFirst")),
     stremioEnabled: boolFromForm(p.get("stremioEnabled")),
-    stremioMaxStreams: Math.min(25, positiveInt(p.get("stremioMaxStreams"), config.stremioMaxStreams || 8, 1)),
+    stremioMaxStreams: positiveInt(p.get("stremioMaxStreams"), config.stremioMaxStreams || 8, 1, 25),
     warmEnabled: boolFromForm(p.get("warmEnabled")),
     warmQuery,
-    warmIntervalMinutes: positiveInt(p.get("warmIntervalMinutes"), config.warmIntervalMinutes || 10, 1),
-    coldThresholdSeconds: positiveInt(p.get("coldThresholdSeconds"), config.coldThresholdSeconds || 30, 1),
-    searchTtlSeconds: positiveInt(p.get("searchTtlSeconds"), config.searchTtlSeconds || 180, 1),
-    magnetTtlMinutes: positiveInt(p.get("magnetTtlMinutes"), config.magnetTtlMinutes || 1440, 1),
-    maxSearchCacheItems: positiveInt(p.get("maxSearchCacheItems"), config.maxSearchCacheItems || 100, 1),
-    maxMagnetCacheItems: positiveInt(p.get("maxMagnetCacheItems"), config.maxMagnetCacheItems || 1000, 1),
-    requestTimeoutMs: positiveInt(p.get("requestTimeoutMs"), config.requestTimeoutMs || 120000, 1000),
-    idleTimeoutMinutes: positiveInt(p.get("idleTimeoutMinutes"), config.idleTimeoutMinutes || 360, 1)
+    warmIntervalMinutes: positiveInt(p.get("warmIntervalMinutes"), config.warmIntervalMinutes || 10, 1, 1440),
+    coldThresholdSeconds: positiveInt(p.get("coldThresholdSeconds"), config.coldThresholdSeconds || 30, 1, 3600),
+    searchTtlSeconds: positiveInt(p.get("searchTtlSeconds"), config.searchTtlSeconds || 180, 10, 86400),
+    magnetTtlMinutes: positiveInt(p.get("magnetTtlMinutes"), config.magnetTtlMinutes || 1440, 1, 43200),
+    maxSearchCacheItems: positiveInt(p.get("maxSearchCacheItems"), config.maxSearchCacheItems || 100, 10, 5000),
+    maxMagnetCacheItems: positiveInt(p.get("maxMagnetCacheItems"), config.maxMagnetCacheItems || 1000, 10, 50000),
+    requestTimeoutMs: positiveInt(p.get("requestTimeoutMs"), config.requestTimeoutMs || 120000, 15000, 300000),
+    idleTimeoutMinutes: positiveInt(p.get("idleTimeoutMinutes"), config.idleTimeoutMinutes || 360, 5, 10080)
   };
 }
 

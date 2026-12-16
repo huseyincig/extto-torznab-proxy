@@ -328,4 +328,25 @@ test("parseResults and filterItemsByCategory: filters explicit non-video EXT cat
   // Custom qBittorrent RSS without Torznab cat passes all rows through with accurate categories
   const allItems = srv.filterItemsByCategory(parsed, "");
   assert.equal(allItems.length, 7);
+
+  // Explicit non-video Torznab cat=3000 (Music) filters strictly to Music and does not remap 7000
+  const musicOnly = srv.filterItemsByCategory(parsed, "3000");
+  assert.deepEqual(musicOnly.map(x => x.id), ["106"]);
+  assert.deepEqual(srv.resolveItemCategories(musicOnly, "3000", "search").map(x => x.category), [3000]);
+});
+
+test("parseSizeToBytes, parseDateToRfc822, and decodeEntities: handle thousands commas, month-end dates, and single-pass entities", () => {
+  assert.equal(srv.parseSizeToBytes("1,500 MB"), 1500 * 1024 * 1024);
+  assert.equal(srv.parseSizeToBytes("1,234,567 KB"), 1234567 * 1024);
+  assert.equal(srv.parseSizeToBytes("1.234,5 GB"), Math.floor(1234.5 * 1024 ** 3));
+  assert.equal(srv.parseSizeToBytes("1,5 GB"), Math.floor(1.5 * 1024 ** 3));
+
+  const mar31 = Date.UTC(2026, 2, 31, 12, 0, 0);
+  const oneMonthAgo = new Date(srv.parseDateToRfc822("1 month ago", mar31));
+  assert.equal(oneMonthAgo.getUTCFullYear(), 2026);
+  assert.equal(oneMonthAgo.getUTCMonth(), 1);
+  assert.equal(oneMonthAgo.getUTCDate(), 28);
+
+  assert.equal(srv.decodeEntities("&#38;lt;"), "&lt;");
+  assert.equal(srv.decodeEntities("&#x26;quot;"), "&quot;");
 });

@@ -1,18 +1,20 @@
 const { normalizeBaseUrl } = require("./utils");
 
-function renderQbittorrentPlugin({ publicBaseUrl, apiKey = "", appVersion = "1.1.0" }) {
+function renderQbittorrentPlugin({ publicBaseUrl, apiKey = "", appVersion = "1.1.1" }) {
   const base = normalizeBaseUrl(publicBaseUrl) || "http://127.0.0.1:8998";
+  const cleanVersion = String(appVersion || "1.1.1").replace(/[\r\n]/g, "").trim() || "1.1.1";
   const safeBase = JSON.stringify(base);
   const safeKey = JSON.stringify(String(apiKey || ""));
-  const safeVersion = JSON.stringify(String(appVersion || "1.1.0"));
+  const safeVersion = JSON.stringify(cleanVersion);
 
-  return `# VERSION: ${appVersion}
+  return `# VERSION: ${cleanVersion}
 # AUTHORS: EXT Torznab Proxy (https://github.com/huseyincig/extto-torznab-proxy)
 # LICENSING: MIT
 #
 # Auto-generated qBittorrent Search Engine plugin for your EXT Torznab Proxy instance.
 # Install in qBittorrent: View -> Search Engine -> Search plugins... -> Install a new one -> Local file.
 
+import datetime
 import email.utils
 import urllib.error
 import urllib.parse
@@ -148,6 +150,8 @@ class extto_torznab_proxy(object):
             if pub_date_raw:
                 try:
                     dt = email.utils.parsedate_to_datetime(pub_date_raw)
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=datetime.timezone.utc)
                     pub_ts = int(dt.timestamp())
                 except Exception:
                     pub_ts = -1
@@ -158,20 +162,20 @@ class extto_torznab_proxy(object):
                 size_bytes = 0
 
             prettyPrinter({
-                "link": link,
+                "link": link.replace("|", "%7C"),
                 "name": title,
                 "size": "{} B".format(size_bytes),
                 "seeds": seeders,
                 "leech": leechers,
-                "engine_url": self.url,
-                "desc_link": comments,
+                "engine_url": self.url.replace("|", "%7C"),
+                "desc_link": comments.replace("|", "%7C"),
                 "pub_date": pub_ts,
             })
 
 
 if __name__ == "__main__":
     import sys
-    q = " ".join(sys.argv[1:]) or "Dune"
+    q = urllib.parse.quote(" ".join(sys.argv[1:]) or "Dune")
     extto_torznab_proxy().search(q)
 `;
 }
