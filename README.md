@@ -5,15 +5,15 @@
 [![Prowlarr: v3.0.2.5780 Verified](https://img.shields.io/badge/Prowlarr-v3.0.2.5780%20verified-10b981?logo=checkmarx&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Sonarr: v4.0.20.3014 Verified](https://img.shields.io/badge/Sonarr-v4.0.20.3014%20verified-10b981?logo=sonarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Radarr: v7.0.3.10918 Verified](https://img.shields.io/badge/Radarr-v7.0.3.10918%20verified-10b981?logo=radarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
-[![Tests: 43/43 Passing](https://img.shields.io/badge/Tests-43%2F43%20Passing-339933?logo=githubactions&logoColor=white)](test/server.test.js)
+[![Tests: 49/49 Passing](https://img.shields.io/badge/Tests-49%2F49%20Passing-339933?logo=githubactions&logoColor=white)](test/torznab-api.test.js)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?logo=nodedotjs&logoColor=white)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[Verification & Compatibility](#-verification--live-arr-stack-acceptance) · [Key Highlights](#-key-highlights) · [Deployment (Docker Compose)](#-deployment-docker-compose) · [Prowlarr, Sonarr & Radarr Setup](#-prowlarr-sonarr--radarr-setup) · [Architecture & Search Lifecycle](#-architecture--hybrid-imdb-search-lifecycle) · [Web UI & Configuration](#️-web-ui--configuration) · [HTTP & Torznab Endpoints](#-http--torznab-endpoints) · [Validation & Testing](#-validation--testing)
+[Verification & Compatibility](#-verification--live-arr-stack-acceptance) · [Key Highlights](#-key-highlights) · [Deployment (Docker Compose)](#-deployment-docker-compose) · [Prowlarr, Sonarr & Radarr Setup](#-prowlarr-sonarr--radarr-setup) · [Stremio, autobrr & qBittorrent](#-stremio-autobrr-cross-seed--qbittorrent-search-plugin) · [Architecture & Search Lifecycle](#-architecture--hybrid-imdb-search-lifecycle) · [Web UI & Configuration](#️-web-ui--configuration) · [HTTP & Torznab Endpoints](#-http--torznab-endpoints) · [Validation & Testing](#-validation--testing)
 
-A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway for EXT-style torrent search pages (`extranet.torrentbay.st`, `ext.to`), purpose-built for the **\*arr stack** (**Prowlarr**, **Sonarr**, and **Radarr**) and **qBittorrent RSS** automation.
+A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway and **built-in Stremio P2P addon** for EXT-style torrent search pages (`extranet.torrentbay.st`, `ext.to`), purpose-built for the **\*arr stack** (**Prowlarr**, **Sonarr**, and **Radarr**), **qBittorrent (Search Plugin & RSS)**, **Stremio** (native P2P + **AIOStreams** / **StremThru**), **autobrr**, and **cross-seed**.
 
-**EXT Torznab Proxy** manages persistent **FlareSolverr** (or compatible endpoints such as **Byparr**) sessions and Cloudflare warm cycles internally, translates \*arr queries (including automatic **RSS Sync**, hybrid **IMDb ID + title resolution**, **Full Season Packs**, **Daily Series**, and **Anime**), supports native EXT **uploader, category, age, and sort filtering** for custom RSS feeds, resolves magnets on-demand at download time, and exposes a native Generic Torznab feed—requiring **zero custom Prowlarr YAML definition files**.
+**EXT Torznab Proxy** manages persistent **FlareSolverr** (or compatible endpoints such as **Byparr**) sessions, automatic **Mirror Failover**, and Cloudflare warm cycles internally, translates \*arr queries (including automatic **RSS Sync**, hybrid **IMDb ID + title resolution**, **Full Season Packs**, **Daily Series**, and **Anime**), resolves magnets fast via search tokens with detail-page fallback, and exposes native Torznab XML & JSON (`o=json`) feeds—requiring **zero custom Prowlarr YAML definition files**.
 
 ---
 
@@ -21,43 +21,43 @@ A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway for
 
 ![Verification and live *arr stack acceptance results](docs/assets/verification-overview.svg)
 
-> EXT Torznab Proxy **v1.0.8** was verified on **30 November 2026** against a live **\*arr stack** (**Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, and **Radarr `v7.0.3.10918`**) running on **Node.js `22+`**.
+> EXT Torznab Proxy **v1.1.0** was verified on **16 December 2026** against a live **\*arr stack** (**Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**), **Stremio Web `v6.2.0` + Stremio Server `v4.20.8`**, **AIOStreams `v2.39.2`**, and official **qBittorrent `nova3`** (`nova2.py` + `nova2dl.py`) on **Node.js `22+`**.
 
-- **Automated Unit & Regression Suite:** **43 / 43** tests passing (`npm test`), covering Torznab `<caps>`, automatic RSS Sync routing (`sort=age&order=desc`), real EXT `add-block` cell & `title` calendar date parsing, row-level `imdb_id` extraction, non-video category filtering (`Games`/`Apps`/`Music`/`Books`/`XXX`), hybrid IMDb + title search merging, Prowlarr `{ImdbId:...}` & `q=tt...` extraction, unsupported external ID (`tmdbid`/`tvdbid`) protection, EXT `/browse/` filter & sort forwarding (`user_nick`, `sort`, `order`, `age`, `ext_cat`, `sub_cat`, `page`, `with_adult`), unclassified (`7000`) category resolution, pagination (`offset`/`limit`), season-to-episode token upgrading, daily series formatting (`YYYY.MM.DD`), audio/codec dot preservation (`DDP5.1`, `7.1`, `H.264`, `H.265`), 8-language Web UI parity & `<script>` VM compilation, multi-format magnet token/AJAX extraction, RFC 7230 magnet `Location` header normalization, and FlareSolverr error diagnostics.
-- **Live Prowlarr, Sonarr & Radarr Acceptance:** End-to-end indexer synchronization, live automatic **RSS Sync** (`RssSync` commands without `q=warm` fallback), real release age (`ageMinutes` / `publishDate`) verification, interactive season/episode searches, full season pack matching (`S01` and `"Season 1 Complete"`), multi-quality movie searches, and live `/download` `302` magnet redirects verified against live Prowlarr, Sonarr, and Radarr instances.
-- **Zero External Runtime Dependencies:** Built strictly on the Node.js `>=22` standard library (`http`, `crypto`, `fs`, native `fetch`) and packaged as a lightweight multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image.
+- **Automated Unit & Integration Suite:** **49 / 49** tests passing (`npm test`) across 6 focused test files (`normalize-magnet`, `parser`, `search-query`, `torznab-api`, `stremio`, `webui`), covering built-in Stremio P2P addon (`/stremio/<apikey>/manifest.json`), Mirror Failover, fast `/ajax/getSearchMagnet.php` + detail fallback, optional `tryDirectFirst`, RFC 6265 cookie filtering, Torznab `o=json`, cached `infohash` + `magneturl`, Python 3 `/qbittorrent-plugin.py` compilation + `download_torrent`, automatic RSS Sync routing, real EXT `add-block` cell & calendar date parsing, row-level `imdb_id` extraction, non-video category filtering, hybrid IMDb + title merging, 8-language Web UI parity (127 keys/lang), and `vm.Script` client JS validation.
+- **Live Prowlarr, Sonarr, Radarr, Stremio, AIOStreams & qBittorrent `nova3` Acceptance:** End-to-end Mirror Failover recovery (`502` primary → backup), live automatic **RSS Sync**, real release age (`ageMinutes` / `publishDate`) verification, fast search-token magnet resolution + detail fallback, live 1080p P2P playback in **Stremio Web `v6.2.0`** directly from `/stremio/<apikey>/manifest.json`, warning-free **AIOStreams `v2.39.2`** Torznab verification with cached `infohash` + tracker `magneturl`, and full `nova2.py` + `nova2dl.py` execution of `/qbittorrent-plugin.py`.
+- **Zero External Runtime Dependencies:** Modular `src/` architecture built strictly on the Node.js `>=22` standard library (`http`, `crypto`, `fs`, native `fetch`) and packaged as a lightweight multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image.
 
 ### Verified \*arr Stack Compatibility Matrix
 
 | Component | Verified Version | Runtime | Verified Integration & Capabilities |
 | :--- | :---: | :---: | :--- |
-| **Prowlarr** | `v3.0.2.5780` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` single-page sync, automatic RSS Sync (`age=0&sort=age&order=desc`), `{ImdbId:...}` / `q=tt...` manual search extraction, category mapping (`2000`, `5000`, `5070`), unclassified (`7000`) category resolution (`ReleaseSearchService.cs:222` pass-through), and full App Sync to Sonarr & Radarr. |
+| **Prowlarr** | `v3.0.2.5780` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` single-page sync, automatic RSS Sync (`age=0&sort=age&order=desc`), Mirror Failover, `{ImdbId:...}` / `q=tt...` manual search extraction, unclassified (`7000`) category resolution, and full App Sync to Sonarr & Radarr. |
 | **Sonarr** | `v4.0.20.3014` | `.NET 6.0.13` | Automatic **RSS Sync** grabbing (`cat=2` / `age=0` latest uploads with accurate `<pubDate>` ages), Tier 0 `imdbid` + `season`/`ep` (`SxxExx`) searches, hybrid IMDb title resolution + text search merging, `"Season X Complete"` & `Sxx` Full Season Pack detection, Special (`S00Exx`) & Daily (`YYYY.MM.DD`) episode searches. |
 | **Radarr** | `v7.0.3.10918` | `.NET 10.0.15` | Automatic **RSS Sync** grabbing (`cat=1&sort=age&order=desc` with accurate `<pubDate>` ages & row-level IMDb IDs), `t=movie&imdbid=tt...` hybrid IMDb + resolved `"Title Year"` search merging, year-disambiguated release matching, and multi-quality codec/audio tag parsing (`2160p REMUX`, `TrueHD 7.1`, `DDP5.1`, `H.264`, `H.265`). |
-| **FlareSolverr / Byparr** | `v3.3.21+` / `latest` | Chromium / Python | Persistent session (`sessions.create`), mutex-serialized request queue (`withFsLock`), automatic session recreation on expiry, background Cloudflare warm timer, and configurable `FLARESOLVERR_URL`. |
+| **qBittorrent / Stremio / AIOStreams / autobrr** | `qBittorrent nova3`, `Stremio v6.2.0`, `AIOStreams v2.39.2` | Python 3 / Stremio / Torznab | Built-in **Stremio P2P Addon** (`/stremio/<apikey>/manifest.json`), warning-free **AIOStreams** / **StremThru** Torznab bridge support (`infohash` + `magneturl` trackers + `o=json`), and one-click **qBittorrent Search Plugin** (`/qbittorrent-plugin.py` with `download_torrent` `302 -> magnet:` support). |
+| **FlareSolverr / Byparr** | `v3.3.21+` / `latest` | Chromium / Python | Persistent session (`sessions.create`), mutex-serialized request queue (`withFsLock`), optional `tryDirectFirst` with instant Cloudflare challenge fallback, automatic Mirror Failover, and background warm timer. |
 
-See the [1.0.8 release notes](CHANGELOG.md) for accurate EXT release date parsing, automatic Sonarr/Radarr/Prowlarr RSS Sync routing, non-video category filtering, row-level IMDb ID extraction, and magnet resolution hardening.
+See the [1.1.0 release notes](CHANGELOG.md) for the modular `src/` architecture, Automatic Mirror Failover, fast search-token magnet resolution, one-click qBittorrent Search Plugin, Torznab `o=json` & cached `infohash`, and optional `tryDirectFirst`.
 
 ---
 
 ## ✨ Key Highlights
 
 - **Zero-YAML Generic Torznab Integration:** Adds directly to **Prowlarr** (or straight to **Sonarr** / **Radarr**) as a standard `Generic Torznab` indexer. No custom Cardigann YAML definitions or Prowlarr FlareSolverr proxy tags required.
+- **Built-in Stremio P2P Addon & Debrid Bridge Support (`src/stremio.js`):** Exposes `/stremio/<apikey>/manifest.json` and `/stremio/<apikey>/stream/:type/:id.json` directly with CORS headers, constant-time API key checks, and configurable stream caps (`stremioEnabled` / `stremioMaxStreams`)—while also emitting Torznab `o=json` and cached `infohash` + `magneturl` tracker attributes for **AIOStreams**, **StremThru**, **autobrr**, and **cross-seed**.
+- **Automatic Mirror Failover & Optional `tryDirectFirst` (`src/flaresolverr.js`):** Automatically fails over from `baseUrl` to healthy backup mirrors in `fallbackBaseUrls` (default `["https://ext.to"]`, 15-minute failover TTL, reported via `activeBaseUrl` in `/health`) on `5xx`, timeout, or challenged HTML, with an optional `tryDirectFirst` mode that tries direct HTTP before falling back to FlareSolverr.
+- **Fast Search-Page Magnet Resolution + Detail Fallback (`src/magnet.js`):** Captures `window.searchPageToken` + CSRF tokens from `/browse/` responses to resolve magnets via `/ajax/getSearchMagnet.php` without loading the torrent detail page in FlareSolverr, automatically falling back to detail-page HMAC-SHA256 `/ajax/getTorrentMagnet.php` (+ inline `magnet:?`) and sanitizing every `302 Location` redirect with `normalizeMagnet()` (RFC 7230).
+- **One-Click qBittorrent Search Plugin (`GET /extto_torznab_proxy.py`):** Generates a ready-to-install Python 3 qBittorrent Search Engine plugin pre-configured with your URL and API key—installable directly via qBittorrent's **Web link** dialog or local file, with custom `download_torrent()` handling for `302 -> magnet:` redirects.
 - **Hybrid IMDb ID (`imdbid`) + Title Search Engine:**
   - When `enableImdbSearch` is enabled (default: `true`), advertises `supportedParams="q,imdbid"` for `movie-search` and `supportedParams="q,season,ep,imdbid"` for `tv-search`, and also extracts `{ImdbId:tt...}` or `tt1234567` tokens passed inside `q` from Prowlarr manual searches (without misclassifying numeric titles like `90210` or `1917`).
   - Prevents the **Sonarr/Radarr Tier 0 trap** (`if (releases.Any()) break;`): when Sonarr or Radarr queries by `imdbid` without `q` (title), the proxy automatically queries `imdb_id=tt...`, fetches full season packs without `q=Sxx` for season queries, resolves the official title/year from the IMDb ID (cached for 24 hours), runs a complementary title search, and merges all unique results by torrent ID.
   - Attaches `<torznab:attr name="imdb">` and `<torznab:attr name="imdbid">` strictly to items verified by the `imdb_id` query so Sonarr and Radarr perform natural title validation on merged text-search items.
   - Safely returns an empty Torznab `<channel>` when queried by unsupported external IDs (`tmdbid`, `tvdbid`, `tvmazeid`, `rid`) without a title `q`, never leaking fallback `"warm"` results into automated grabs.
-- **Prowlarr-Safe Unclassified (`7000`) Category Resolution:** Automatically maps rows on EXT that lack an explicit `/movies/`, `/tv/`, or `/anime/` anchor (`7000`) to the appropriate advertised Torznab category (`2000` Movies, `5000` TV, or `5070` Anime) based on request context and title heuristics (`S01`, `Season 1`, `S01E01`), ensuring Prowlarr's `ReleaseSearchService.cs` never drops valid results during category-filtered searches.
-- **Smart TV, Season Pack & Daily Episode Normalization:**
-  - Converts `"Season 2 Episode 4"`, `"Season 2 Ep 4"`, `"S2E4"` $\rightarrow$ `"S02E04"` and `"Season 2"` $\rightarrow$ `"S02"`.
-  - Upgrades season-only tokens in `q` (`Season 2` / `S02`) to `S02E04` when both `season` and `ep` query parameters are supplied.
-  - Formats Sonarr daily series queries (`season=2026&ep=11/18`) into standard `2026.11.18` tokens.
-- **Codec, Audio Channel & Date Dot Preservation:** Preserves release-critical dots in audio channel tags (`5.1`, `7.1`, `2.0`, `DDP5.1`, `AAC2.0`, `DD+5.1`), video codecs (`H.264`, `H.265`), and daily dates (`YYYY.MM.DD`) during title normalization so Sonarr/Radarr custom formats and quality profiles score releases accurately.
-- **On-Demand Magnet Resolution & RFC 7230 Header Safety:** Search queries only parse the lightweight `/browse/` HTML table. Detail-page token extraction (`pageToken`, `csrfToken`, HMAC-SHA256) and `/ajax/getTorrentMagnet.php` resolution execute **only** when a release is actually grabbed (`/download`), returning an RFC 7230-compliant `302 Location: magnet:?...` redirect sanitized by `normalizeMagnet()`.
-- **Mutex-Serialized FlareSolverr Session & Auto-Warmer:** Queues concurrent FlareSolverr calls behind an internal lock (`withFsLock`) to prevent Chromium tab stampedes during multi-season searches, while a configurable background warm timer keeps the Cloudflare clearance cookie (`cf_clearance`) hot.
-- **Native EXT Filtering, Sorting & Interactive RSS Feed URL Builder:** Supports custom `/api?t=search` filter and sort parameters (`user_nick` / `uploader`, `sort`, `order`, `age`, `ext_cat` / `site_cat`, `sub_cat`, `page`, `with_adult`) without requiring a search keyword `q`, plus an interactive **"RSS & Filtered Feed URL Builder (qBittorrent / RSS)"** card in the Web UI with live URL generation, one-click clipboard copy, and direct XML preview.
-- **Auto-Detected Multilingual Web UI (8 Languages):** Built-in responsive dashboard at `http://YOUR_HOST_IP:8998/` automatically adapts to your browser's language (`navigator.languages` / `navigator.language`: **English (`en`)**, **Turkish (`tr`)**, **Spanish (`es`)**, **Russian (`ru`)**, **Portuguese (`pt`)**, **French (`fr`)**, **German (`de`)**, and **Polish (`pl`)**) with live warm telemetry, one-click API key copy/regeneration, RSS Feed URL Builder, cache clearing, session reset, and instant settings persistence.
+- **Prowlarr-Safe Unclassified (`7000`) Category Resolution & Automatic RSS Sync:** Maps unclassified rows (`7000`) to advertised Torznab categories (`2000`/`5000`/`5070`) while filtering explicit non-video rows during RSS Sync, and routes empty-query Sonarr/Radarr/Prowlarr RSS Sync directly to newest uploads (`sort=age&order=desc`) with accurate `<pubDate>` ages instead of falling back to `q=warm`.
+- **Smart TV, Season Pack, Daily Episode & Tag Preservation:** Normalizes verbose TV tokens (`Season 2 Ep 4` $\rightarrow$ `S02E04`), formats Sonarr daily dates (`YYYY.MM.DD`), and preserves dots inside audio channels (`5.1`, `7.1`, `DDP5.1`), video codecs (`H.264`, `H.265`), and dates.
+- **Mutex-Serialized FlareSolverr Session, Cookie Hardening & Auto-Warmer:** Queues concurrent FlareSolverr calls behind `withFsLock()`, enforces RFC 6265 `domain`/`path`/`secure` filtering in `cookiesToHeader()` and `redirect: "error"` on magnet AJAX POSTs, and keeps `cf_clearance` warm automatically.
+- **Native EXT Filtering, Sorting & Interactive RSS Feed URL Builder:** Supports custom `/api?t=search` filter and sort parameters (`user_nick` / `uploader`, `sort`, `order`, `age`, `ext_cat` / `site_cat`, `sub_cat`, `page`, `with_adult`) without requiring a search keyword `q`, plus an interactive **"RSS & Filtered Feed URL Builder (qBittorrent / RSS)"** card in the Web UI.
+- **Auto-Detected Multilingual Web UI (8 Languages, 127 Keys Each):** Built-in responsive dashboard at `http://YOUR_HOST_IP:8998/` automatically adapts to your browser's language (**English (`en`)**, **Turkish (`tr`)**, **Spanish (`es`)**, **Russian (`ru`)**, **Portuguese (`pt`)**, **French (`fr`)**, **German (`de`)**, and **Polish (`pl`)**) with live warm telemetry, Stremio quick-copy & one-click `stremio://` install, qBittorrent Plugin download, API key copy/regeneration, RSS Feed URL Builder, cache clearing, session reset, and instant settings persistence.
 
 ---
 
@@ -112,7 +112,7 @@ docker compose up -d
 For a pinned release version, use:
 
 ```yaml
-image: ghcr.io/huseyincig/extto-torznab-proxy:1.0.8
+image: ghcr.io/huseyincig/extto-torznab-proxy:1.1.0
 ```
 
 ### 🌐 Optional Container Environment Variables
@@ -124,10 +124,14 @@ When set in `docker-compose.yml`, the following environment variables are automa
 | `PORT` | `8998` | HTTP listening port inside the container. |
 | `CONFIG_DIR` | `/config` | Directory where `config.json` is persisted. |
 | `FLARESOLVERR_URL` | *(From `config.json`)* | Overrides `flaresolverrUrl` on startup (e.g. `http://flaresolverr:8191/v1` or `http://byparr:8191/v1`). |
-| `BASE_URL` | *(From `config.json`)* | Overrides `baseUrl` on startup (e.g. `https://extranet.torrentbay.st` or `https://ext.to`). |
+| `BASE_URL` | *(From `config.json`)* | Overrides primary `baseUrl` on startup (e.g. `https://extranet.torrentbay.st` or `https://ext.to`). |
+| `FALLBACK_BASE_URLS` | `https://ext.to` | Comma-separated backup mirror URLs for automatic failover (`FALLBACK_BASE_URLS=""` disables failover). |
 | `PUBLIC_URL` | *(From `config.json`)* | Overrides `publicUrl` on startup (e.g. `http://192.168.1.50:8998`). |
 | `SESSION_NAME` | *(From `config.json`)* | Overrides `sessionName` on startup. |
 | `API_KEY` | *(From `config.json`)* | Overrides `apiKey` on startup. |
+| `TRY_DIRECT_FIRST` | `false` | Set `true` to try direct HTTP before falling back to FlareSolverr on Cloudflare challenge. |
+| `STREMIO_ENABLED` | `true` | Enables or disables the built-in Stremio P2P addon (`/stremio/<apikey>/manifest.json`). |
+| `STREMIO_MAX_STREAMS` | `8` | Maximum number of top-seeded streams resolved per Stremio movie/episode request (`1`–`25`). |
 
 > [!IMPORTANT]
 > The container automatically generates `/config/config.json` with a random 192-bit API key on first startup. Do **not** commit `/config/config.json` to a public repository.
@@ -160,25 +164,40 @@ When Prowlarr's **Settings $\rightarrow$ Apps** is configured with **Full Sync**
 - **Sonarr (`v4.0.20+`)** automatically receives categories `5000 (TV)` and `5070 (Anime)` along with `tv-search` (`q,season,ep,imdbid`).
 - **Radarr (`v7.0.3+`)** automatically receives category `2000 (Movies)` along with `movie-search` (`q,imdbid`).
 
+> [!TIP]
+> **Using Jackett instead of Prowlarr?** You can add EXT Torznab Proxy directly in Sonarr/Radarr via **Settings $\rightarrow$ Indexers $\rightarrow$ Add $\rightarrow$ Torznab $\rightarrow$ Custom** using `http://YOUR_HOST_IP:8998`, API Path `/api`, and your proxy API key.
+
+---
+
+## 🧩 Stremio, autobrr, cross-seed & qBittorrent Search Plugin
+
+- **Built-in Stremio P2P Addon (Direct, No External Bridge Required):** Copy the **Stremio** manifest URL (`http://YOUR_HOST_IP:8998/stremio/YOUR_API_KEY/manifest.json`) or click the **Stremio** install button (`stremio://...`) directly in the Web UI and install it in Stremio (**Addons $\rightarrow$ + Add Addon**). Streams are resolved via Hybrid IMDb + Title search and fast search-token magnet lookups with tracker sources included.
+- **Stremio with Debrid (`AIOStreams` / `StremThru Torz`):** Add `http://YOUR_HOST_IP:8998/api` + your API key as a Torznab indexer in **AIOStreams** or **StremThru**. Supports `imdbid` movie/TV lookups, `o=json`, and emits both `<torznab:attr name="infohash">` and `<torznab:attr name="magneturl">` automatically for cached magnets.
+- **qBittorrent Search Plugin (One-Click Install or Web Link):** Click **qBittorrent Plugin (.py)** in the Web UI, or paste `http://YOUR_HOST_IP:8998/extto_torznab_proxy.py` directly into qBittorrent's **View $\rightarrow$ Search Engine $\rightarrow$ Search plugins $\rightarrow$ Install a new one $\rightarrow$ Web link** (local file install works too). Pre-configured with your URL, API key, and custom `download_torrent()` `302 -> magnet:` support (`/qbittorrent-plugin.py` also works as a download alias).
+- **autobrr & cross-seed:** Point directly at `http://YOUR_HOST_IP:8998/api?t=search&apikey=YOUR_API_KEY` (or custom filtered RSS URLs with `user_nick`, `ext_cat`, `sort=age`, `order=desc`). Accurate `<pubDate>` ages, sizes, and `infohash` attributes work out of the box.
+
 ---
 
 ## 🔄 Architecture & Hybrid IMDb Search Lifecycle
 
 ```mermaid
 flowchart TD
-    Arr["Sonarr v4 / Radarr v7 / Prowlarr v3"] -->|"GET /api?t=tvsearch|movie|search"| Auth{"Valid API Key?"}
+    Arr["Prowlarr / Sonarr / Radarr / qBittorrent / AIOStreams"] -->|"GET /api?t=tvsearch|movie|search"| Auth{"Valid API Key?"}
+    Stremio["Stremio Client (Direct P2P)"] -->|"GET /stremio/<apikey>/stream/:type/:id.json"| StremioAuth{"Stremio Enabled & Valid Key?"}
     Auth -->|No| Err100["Return Torznab Error 100 (HTTP 403)"]
-    Auth -->|Yes| Extract["Extract q, season/ep & imdbid (including {ImdbId:...} / tt... in q)"]
+    StremioAuth -->|No| Err401["Return HTTP 401 / 404 JSON"]
+    Auth -->|Yes| Extract["Extract q, season/ep, filters & imdbid"]
+    StremioAuth -->|Yes| Mode
 
     Extract --> UnsupportedCheck{"Unsupported external ID only (tmdbid/tvdbid)?"}
-    UnsupportedCheck -->|Yes| EmptyXml["Return Empty Torznab RSS 2.0 Channel"]
+    UnsupportedCheck -->|Yes| EmptyXml["Return Empty Torznab Feed"]
     UnsupportedCheck -->|No| Mode{"Query contains active imdbId?"}
 
-    Mode -->|No: Standard Text Query| TextFetch["Fetch /browse/?q=... via FlareSolverr / Cache"]
-    Mode -->|Yes: Hybrid IMDb Mode| ImdbPrimary["1. Fetch /browse/?q=SxxExx&imdb_id=tt..."]
+    Mode -->|No: Text or RSS Sync| TextFetch["Fetch /browse/ (Direct-First -> FlareSolverr -> Mirror Failover)"]
+    Mode -->|Yes: Hybrid IMDb Mode| ImdbPrimary["1. Fetch /browse/?q=SxxExx&imdb_id=tt... (captures searchPageToken)"]
 
     ImdbPrimary --> SeasonCheck{"Season-only query (Sxx)?"}
-    SeasonCheck -->|Yes| ImdbPacks["2. Fetch /browse/?imdb_id=tt... (Catches 'Season X Complete' packs)"]
+    SeasonCheck -->|Yes| ImdbPacks["2. Fetch /browse/?imdb_id=tt... (Catches Season Packs)"]
     SeasonCheck -->|No| TitleCheck{"Caller omitted title in q?"}
     ImdbPacks --> TitleCheck
 
@@ -188,16 +207,19 @@ flowchart TD
     TitleFallback --> Merge
     TextFetch --> Filter
 
-    Merge --> Filter["Filter Explicit Category Mismatches (filterItemsByCategory)"]
-    Filter --> ResolveCat["Map Unclassified 7000 Rows to 2000/5000/5070 (resolveItemCategories)"]
-    ResolveCat --> Paginate["Apply Torznab offset & limit (paginateItems)"]
-    Paginate --> XmlOut["Return Torznab RSS 2.0 XML Feed"]
+    Merge --> Filter["Filter Non-Video / Category Mismatches (filterItemsByCategory)"]
+    Filter --> ResolveCat["Map Unclassified 7000 Rows to 2000/5000/5070"]
+    ResolveCat --> Paginate["Apply Torznab offset/limit & Attach Cached infohash/magneturl"]
+    Paginate --> XmlOut["Return Torznab XML / o=json or Stremio Streams JSON"]
 
     Arr -->|"GET /download?id=...&path=..."| MagCache{"Magnet in LRU Cache?"}
-    MagCache -->|Hit| Redirect302["HTTP 302 Location: magnet:?xt=urn:btih:..."]
-    MagCache -->|Miss| DetailFetch["Fetch Detail Page via FlareSolverr -> Extract pageToken & csrfToken"]
+    StremioAuth -->|"Resolve top-seeded candidates"| MagCache
+    MagCache -->|Hit| Redirect302["HTTP 302 Location: magnet:?... / Stremio infoHash+trackers"]
+    MagCache -->|Miss| FastTry["Try Fast POST /ajax/getSearchMagnet.php (cached searchPageToken)"]
+    FastTry -->|Success| Sanitize["Sanitize URI via normalizeMagnet() & Store in Cache"]
+    FastTry -->|Token Expired / Challenge| DetailFetch["Fetch Detail Page -> Extract pageToken & csrfToken"]
     DetailFetch --> HmacPost["Compute HMAC-SHA256 & POST /ajax/getTorrentMagnet.php"]
-    HmacPost --> Sanitize["Sanitize URI via normalizeMagnet() & Store in Cache"]
+    HmacPost --> Sanitize
     Sanitize --> Redirect302
 ```
 
@@ -211,7 +233,7 @@ Open the built-in management interface in your browser:
 http://YOUR_HOST_IP:8998/
 ```
 
-The Web UI automatically detects your browser's language (**English**, **Turkish**, **Spanish**, **Russian**, **Portuguese**, **French**, **German**, or **Polish**) and provides live status cards (**Warm Status**, **Last Warm Age**, **Last Warm Duration**, **Search Cache Count**, **Magnet Cache Count**), an interactive **RSS & Filtered Feed URL Builder (qBittorrent / RSS)**, quick action buttons (**Manual Warm**, **Clear Cache**, **Session Reset**, **Caps XML**), and persistent configuration controls.
+The Web UI automatically detects your browser's language (**English**, **Turkish**, **Spanish**, **Russian**, **Portuguese**, **French**, **German**, or **Polish**) and provides live status cards (**Warm Status**, **Last Warm Age**, **Last Warm Duration**, **Search Cache Count**, **Magnet Cache Count**), quick-copy fields for **Prowlarr** and **Stremio** (including a one-click `stremio://` install button), **Fallback Mirror URLs**, optional **Try Direct HTTP**, **Built-in Stremio** controls, an interactive **RSS & Filtered Feed URL Builder** with one-click **qBittorrent Plugin (.py)** download, quick action buttons (**Manual Warm**, **Clear Cache**, **Session Reset**, **Caps XML**), and persistent configuration controls.
 
 ![EXT Torznab Proxy Web UI Dashboard](docs/assets/webui-preview.png)
 
@@ -220,11 +242,19 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
 ```json
 {
   "baseUrl": "https://extranet.torrentbay.st",
+  "fallbackBaseUrls": [
+    "https://ext.to"
+  ],
   "publicUrl": "http://YOUR_HOST_IP:8998",
   "flaresolverrUrl": "http://flaresolverr:8191/v1",
   "sessionName": "extto_persistent",
   "apiKey": "change-me",
   "withAdult": true,
+  "stripSeasonFromSearch": true,
+  "enableImdbSearch": true,
+  "tryDirectFirst": false,
+  "stremioEnabled": true,
+  "stremioMaxStreams": 8,
   "warmEnabled": true,
   "warmQuery": "warm",
   "warmIntervalMinutes": 10,
@@ -234,9 +264,7 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
   "searchTtlSeconds": 180,
   "magnetTtlMinutes": 1440,
   "maxSearchCacheItems": 100,
-  "maxMagnetCacheItems": 1000,
-  "stripSeasonFromSearch": true,
-  "enableImdbSearch": true
+  "maxMagnetCacheItems": 1000
 }
 ```
 
@@ -244,14 +272,18 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
 
 | Setting | Default | Description |
 | :--- | :---: | :--- |
-| `baseUrl` | `"https://extranet.torrentbay.st"` | Target EXT mirror domain (`https://extranet.torrentbay.st`, `https://ext.to`, etc.). |
+| `baseUrl` | `"https://extranet.torrentbay.st"` | Primary target EXT mirror domain (`https://extranet.torrentbay.st`, `https://ext.to`, etc.). |
+| `fallbackBaseUrls` | `["https://ext.to"]` | Backup EXT mirror domains used automatically if `baseUrl` fails, times out, or returns challenged/invalid HTML (15-minute failover TTL). |
 | `publicUrl` | `""` | External base URL (`http://YOUR_HOST_IP:8998`) used to construct `<link>` and `<enclosure>` `/download` URLs in Torznab XML. Falls back to `X-Forwarded-Proto` / `X-Forwarded-Host` / `Host` headers if empty. |
 | `flaresolverrUrl` | `"http://flaresolverr:8191/v1"` | FlareSolverr (or compatible service such as Byparr) `/v1` API endpoint. |
 | `sessionName` | `"extto_persistent"` | Persistent FlareSolverr browser session identifier. |
-| `apiKey` | *(Auto-generated)* | Torznab API key required by `/api` requests (`?apikey=...`). Can be copied or regenerated instantly from the Web UI. |
+| `apiKey` | *(Auto-generated)* | API key required by `/api` (`?apikey=...`) and `/stremio/<apikey>/...` requests. Can be copied or regenerated instantly from the Web UI. |
 | `enableImdbSearch` | `true` | Advertises `imdbid` in `/api?t=caps` (`movie-search` and `tv-search`) and enables the Hybrid IMDb + Title search engine. |
 | `stripSeasonFromSearch` | `true` | Normalizes verbose TV queries (`"Season 2 Ep 4"` $\rightarrow$ `"S02E04"`, `"Season 2"` $\rightarrow$ `"S02"`) and strips colons for optimal EXT search matching. |
 | `withAdult` | `true` | Appends `with_adult=1` (`true`) or `with_adult=0` (`false`) to upstream `/browse/` requests. |
+| `tryDirectFirst` | `false` | Optional: attempts a direct HTTP fetch first and immediately falls back to the persistent FlareSolverr session on Cloudflare challenge (`cf-mitigated: challenge` / `403` / `503`). |
+| `stremioEnabled` | `true` | Enables or disables the built-in Stremio P2P addon (`/stremio/<apikey>/manifest.json`). |
+| `stremioMaxStreams` | `8` | Maximum number of top-seeded streams resolved per Stremio movie/episode request (`1`–`25`). |
 | `warmEnabled` | `true` | Enables periodic background warming to keep the Cloudflare session active. |
 | `warmQuery` | `"warm"` | Fallback search term used by the warm timer and empty queries. |
 | `warmIntervalMinutes` | `10` | Interval in minutes between background warm runs (`1`–`1440`). |
@@ -276,11 +308,14 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
 | `/warm` | `GET` / `POST` | Triggers an immediate Cloudflare warm run (bypasses local search cache) |
 | `/cache/clear` | `GET` / `POST` | Clears in-memory search HTML, resolved magnet, and IMDb title LRU caches |
 | `/session/reset` | `GET` / `POST` | Destroys and recreates the persistent FlareSolverr session |
-| `/api?t=caps` | `GET` | Torznab capabilities XML (`limits`, `searching`, `categories`) |
-| `/api?t=search&...` | `GET` | General Torznab search & filtered RSS feed (`q`, `{ImdbId:...}`, `user_nick`, `sort`, `order`, `age`, `ext_cat`, `sub_cat`, `page`, `with_adult`, `cat`, `offset`, `limit`, `apikey`) |
-| `/api?t=tvsearch&...` | `GET` | Torznab TV search (`q`, `season`, `ep`, `imdbid`, `cat`, `offset`, `limit`, `apikey`) |
-| `/api?t=movie&...` | `GET` | Torznab Movie search (`q`, `imdbid`, `cat`, `offset`, `limit`, `apikey`) |
-| `/download?id=...&path=...` | `GET` | Resolves the torrent's magnet URI on-demand and returns an `HTTP 302` redirect |
+| `/api?t=caps` | `GET` | Torznab capabilities XML or JSON (`&o=json`) |
+| `/api?t=search&...` | `GET` | General Torznab search, automatic RSS Sync & filtered RSS feed (`q`, `{ImdbId:...}`, `user_nick`, `sort`, `order`, `age`, `ext_cat`, `sub_cat`, `page`, `with_adult`, `cat`, `offset`, `limit`, `o=json`, `apikey`) |
+| `/api?t=tvsearch&...` | `GET` | Torznab TV search & RSS Sync (`q`, `season`, `ep`, `imdbid`, `cat`, `offset`, `limit`, `o=json`, `apikey`) |
+| `/api?t=movie&...` | `GET` | Torznab Movie search & RSS Sync (`q`, `imdbid`, `cat`, `offset`, `limit`, `o=json`, `apikey`) |
+| `/download?id=...&path=...` | `GET` | Resolves the torrent's magnet URI (fast search-token path with detail-page fallback) and returns an `HTTP 302` redirect |
+| `/extto_torznab_proxy.py` | `GET` | Pre-configured Python 3 qBittorrent Search Engine plugin (installable via qBittorrent **Web link** or local file; `/qbittorrent-plugin.py` alias also supported) |
+| `/stremio/<apikey>/manifest.json` | `GET` / `OPTIONS` | Built-in Stremio P2P addon manifest (`/stremio/manifest.json` when no API key is set) |
+| `/stremio/<apikey>/stream/:type/:id.json` | `GET` / `OPTIONS` | Resolves top-seeded EXT movie (`tt...`) or episode (`tt...:S:E`) P2P streams directly for Stremio |
 
 ### 📡 Custom RSS & EXT Filtering / Sorting Parameters (`qBittorrent / RSS`)
 
@@ -325,27 +360,29 @@ This repository includes GitHub Actions workflows (`.github/workflows/ci.yml` an
 
 ```text
 ghcr.io/huseyincig/extto-torznab-proxy:latest
-ghcr.io/huseyincig/extto-torznab-proxy:1.0.8
+ghcr.io/huseyincig/extto-torznab-proxy:1.1.0
 ```
 
 Push a version tag to trigger a release build:
 
 ```bash
-git tag v1.0.8
-git push origin v1.0.8
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 ---
 
 ## 🏗️ Project Layout
 
-- `server.js`: Zero-dependency HTTP server, Torznab XML generator, Hybrid IMDb + Title search engine, HTML result parser, HMAC magnet resolver, FlareSolverr mutex queue, warm scheduler, and 8-language Web UI.
-- `test/server.test.js`: Unit and regression test suite covering Torznab `<caps>`, hybrid IMDb search, `{ImdbId:...}` extraction, environment variable overrides, 8-language UI parity, category filtering & `7000` resolution, pagination, date/size/title normalization, and FlareSolverr diagnostics.
-- `test/normalize-magnet.test.js`: RFC 7230 `Location` header safety and magnet URI normalization test suite.
-- `examples/docker-compose.yml`: Production-ready Docker Compose stack with FlareSolverr and healthcheck configuration.
-- `examples/config.example.json`: Reference configuration template with default values.
-- `docs/assets/verification-overview.svg`: Automated and live \*arr stack verification overview card.
-- `docs/assets/webui-preview.png`: Built-in Web UI dashboard and RSS Feed URL Builder preview screenshot.
+- `server.js`: Slim HTTP router, `/qbittorrent-plugin.py` & `/health` endpoints, startup lifecycle, and backwards-compatible `module.exports` facade.
+- `src/config.js`, `src/utils.js`, `src/cache.js`: Configuration/environment overrides, text/HTTP utilities, and LRU caches (`searchCache`, `magnetCache`, `imdbTitleCache`, `searchTokenCache`).
+- `src/flaresolverr.js`, `src/warm.js`: Persistent FlareSolverr/Byparr session & mutex lock, automatic Mirror Failover (`fallbackBaseUrls`), optional `tryDirectFirst`, RFC 6265 cookie filtering, and warm scheduler.
+- `src/search-query.js`, `src/parser.js`: Hybrid IMDb + RSS Sync query builder, EXT `add-block` HTML & calendar date parser, non-video category filter, and row-level IMDb extraction.
+- `src/torznab.js`, `src/magnet.js`, `src/stremio.js`, `src/qbittorrent-plugin.js`: Torznab XML & `o=json` endpoints, cached `infohash` + `magneturl` enrichment, fast `/ajax/getSearchMagnet.php` + detail-page magnet resolver, built-in Stremio P2P addon, and dynamic Python 3 qBittorrent Search Plugin generator.
+- `src/ui/`: 8-language dictionary (`i18n.js`), HTML template (`page.js`), standalone browser script (`client.js`), and stylesheet (`styles.css`).
+- `test/`: Modular unit & integration test suite (`normalize-magnet.test.js`, `parser.test.js`, `search-query.test.js`, `torznab-api.test.js`, `stremio.test.js`, `webui.test.js`).
+- `examples/docker-compose.yml` & `examples/config.example.json`: Production Docker Compose stack and reference configuration.
+- `docs/assets/`: Automated verification badge card (`verification-overview.svg`) and Web UI dashboard screenshot (`webui-preview.png`).
 
 ---
 

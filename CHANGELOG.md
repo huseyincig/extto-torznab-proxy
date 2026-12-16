@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.0 — 2026-12-16
+
+- **Modular Single-Responsibility Architecture (`server.js`, `src/*`, `test/*`, `Dockerfile`)**:
+  - Split the 4,512-line monolithic `server.js` into focused zero-dependency modules under `src/` (`config.js`, `utils.js`, `cache.js`, `flaresolverr.js`, `search-query.js`, `parser.js`, `torznab.js`, `magnet.js`, `warm.js`, `qbittorrent-plugin.js`, `stremio.js`, and `ui/{i18n.js,page.js,client.js,styles.css}`) while keeping `server.js` as a slim HTTP router and 100% backwards-compatible `module.exports` facade.
+  - Extracted browser UI JavaScript into a real `src/ui/client.js` file (eliminating template-literal regex escaping hazards permanently) and split `test/server.test.js` into 5 focused test suites (`parser`, `search-query`, `torznab-api`, `stremio`, `webui`).
+- **Automatic Mirror Failover (`src/flaresolverr.js`, `src/config.js`)**:
+  - Added declarative `fallbackBaseUrls` (default: `["https://ext.to"]`, configurable via Web UI and `FALLBACK_BASE_URLS`). When the primary `baseUrl` returns `5xx`, network error, timeout, or invalid/challenged HTML, the proxy automatically fails over to the next healthy mirror (cached for 15 minutes, exposed as `activeBaseUrl` in `/health`) and restores the primary mirror when TTL expires.
+- **Fast Search-Page Magnet Resolution + Detail Fallback (`src/magnet.js`, `src/torznab.js`, `src/cache.js`)**:
+  - Captures `window.searchPageToken` + CSRF token and session cookies from `/browse/` responses into `searchTokenCache`.
+  - On `/download`, attempts fast `POST /ajax/getSearchMagnet.php` without loading the torrent detail page in FlareSolverr, and seamlessly falls back to the detail page + `/ajax/getTorrentMagnet.php` (+ inline `magnet:?`) flow on token expiry or challenge.
+- **One-Click qBittorrent Search Engine Plugin (`GET /extto_torznab_proxy.py`, `src/qbittorrent-plugin.js`)**:
+  - Serves a ready-to-install Python 3 qBittorrent Search Plugin (`extto_torznab_proxy.py`) installable both as a local file and directly via qBittorrent's **Web link** dialog (with `/qbittorrent-plugin.py` kept as an alias), pre-configured with the instance's `publicUrl` and `apiKey`, custom `download_torrent()` handling for `302 -> magnet:` redirects (verified live inside **qBittorrent `v5.3.1`** and `nova2.py` / `nova2dl.py`), and a localized **qBittorrent Plugin (.py)** download button in the Web UI (all 8 languages, 127 keys per language).
+- **Built-in Stremio P2P Addon + `AIOStreams` / `StremThru` / `autobrr` / `cross-seed` Compatibility (`src/stremio.js`, `src/torznab.js`, `src/magnet.js`)**:
+  - Added a built-in zero-dependency **Stremio P2P Addon** (`/stremio/<apikey>/manifest.json` & `/stremio/<apikey>/stream/:type/:id.json`) with CORS headers, constant-time API key verification, `STREMIO_ENABLED` / `STREMIO_MAX_STREAMS` configuration, and one-click copy / `stremio://` install button in the Web UI.
+  - Automatically emits `<torznab:attr name="infohash" value="..." />` (40-char hex, converting base32 `btih` when needed) and `<torznab:attr name="magneturl" value="magnet:?..." />` (preserving tracker lists for `AIOStreams`) whenever a torrent's magnet is already in `magnetCache`.
+  - Added standard Torznab JSON output (`o=json`) across `t=caps`, `t=search`, `t=movie`, `t=tvsearch`, and error responses.
+- **Optional `tryDirectFirst` & Cookie/Redirect Security Hardening (`src/flaresolverr.js`, `src/magnet.js`)**:
+  - Added `tryDirectFirst` (default: `false`, configurable via Web UI and `TRY_DIRECT_FIRST`) to try direct HTTP first and immediately fall back to the persistent FlareSolverr session on Cloudflare `cf-mitigated: challenge` / `403` / `503`.
+  - Hardened `cookiesToHeader()` with RFC 6265 name/value validation and `domain`/`path`/`secure` target matching, and hardened magnet AJAX `POST` calls with `redirect: "error"` and explicit `cf-mitigated: challenge` detection.
+- **Verification**: 49/49 automated unit & integration tests (`npm test`) plus live end-to-end acceptance across **Prowlarr `v3.0.2.5780`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**, **AIOStreams `v2.39.2`**, **Stremio Web `v6.2.0` + Stremio Streaming Server `v4.20.8`** (live 1080p P2P playback), and official qBittorrent `nova3` (`nova2.py` + `nova2dl.py`) execution of `/qbittorrent-plugin.py`.
+
 ## 1.0.8 — 2026-11-30
 
 - **Fixed `"0 minutes"` Release Age Parsing on Real EXT Tables (`server.js`)**:

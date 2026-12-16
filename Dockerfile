@@ -4,6 +4,7 @@ WORKDIR /app
 
 COPY package.json ./
 COPY server.js ./
+COPY src ./src
 
 ENV NODE_ENV=production
 ENV CONFIG_DIR=/config
