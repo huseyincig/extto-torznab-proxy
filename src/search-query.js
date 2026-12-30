@@ -320,6 +320,7 @@ function buildBrowsePath(q, imdbId = "", filters = null) {
     if (filters.sort) parts.push(`sort=${encodeURIComponent(filters.sort)}`);
     if (filters.order) parts.push(`order=${encodeURIComponent(filters.order)}`);
     if (filters.page) parts.push(`page=${encodeURIComponent(filters.page)}`);
+    if (filters.pageSize) parts.push(`page_size=${encodeURIComponent(filters.pageSize)}`);
   }
 
   if (!parts.length) {
