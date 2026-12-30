@@ -402,16 +402,25 @@ function mergeSearchItems(...lists) {
   return Array.from(byId.values());
 }
 
-function paginateItems(items, params) {
-  if (!params) return items;
-
+function parsePaging(params) {
   const rawOffset = Number(params.get("offset") || 0);
   const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
 
   const rawLimit = params.has("limit") ? Number(params.get("limit")) : 100;
   const limit = Number.isFinite(rawLimit) && rawLimit >= 0 ? Math.min(100, Math.floor(rawLimit)) : 100;
 
+  return { offset, limit };
+}
+
+function paginateItems(items, params) {
+  if (!params) return items;
+  const { offset, limit } = parsePaging(params);
   return items.slice(offset, offset + limit);
+}
+
+// An out-of-range page returns the last page again, so look for the pager link
+function hasBrowsePage(html, page) {
+  return new RegExp(`<a\\b[^>]*\\bhref=["'][^"']*(?:\\?|&|&amp;)page=${page}(?!\\d)`, "i").test(html);
 }
 
 function extractRowCell(row, tds, label, fallbackIndex) {
@@ -514,7 +523,9 @@ module.exports = {
   filterItemsByCategory,
   resolveItemCategories,
   mergeSearchItems,
+  parsePaging,
   paginateItems,
+  hasBrowsePage,
   extractRowCell,
   parseResults
 };

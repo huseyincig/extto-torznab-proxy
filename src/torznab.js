@@ -17,6 +17,7 @@ const {
 const {
   normalizeImdbId,
   normalizeSearchQueryText,
+  inferExtCatFromTorznabCat,
   extractSearchInputs,
   buildSearchQuery,
   buildBrowsePath
@@ -26,12 +27,17 @@ const {
   filterItemsByCategory,
   resolveItemCategories,
   mergeSearchItems,
-  paginateItems
+  parsePaging,
+  paginateItems,
+  hasBrowsePage
 } = require("./parser");
 const {
   extractInfoHashFromMagnet,
   extractSearchPageTokens
 } = require("./magnet");
+
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
 
 async function fetchBrowse(q, imdbId = "", filters = null) {
   const config = getConfig();
@@ -330,7 +336,8 @@ async function searchTorznabItems(req, searchParams) {
   }
 
   const q = buildSearchQuery(searchParams);
-  const primaryRes = await fetchBrowse(q, imdbId, filters);
+  const primaryFilters = filters.page ? filters : { ...filters, pageSize: MAX_PAGE_SIZE };
+  const primaryRes = await fetchBrowse(q, imdbId, primaryFilters);
   let parsed = parseResults(primaryRes.html, req, primaryRes.baseUrl).map(it => (imdbId ? { ...it, imdbId } : it));
 
   if (imdbId) {
@@ -367,11 +374,43 @@ async function searchTorznabItems(req, searchParams) {
       }
     }
 
-    parsed = mergeSearchItems(parsed, seasonPackItems, titleItems);
+    // Keep the secondary results within the first 100 items
+    parsed = mergeSearchItems(parsed.slice(0, DEFAULT_PAGE_SIZE), seasonPackItems, titleItems, parsed);
   }
 
-  const catParam = searchParams.get("cat") || "";
-  const filtered = filterItemsByCategory(parsed, catParam);
+  // Native EXT categories (cat=1..8, 10) are already filtered by the site
+  const rawCat = (searchParams.get("cat") || "").trim();
+  const catParam = /^(?:[1-8]|10)$/.test(rawCat) ? "" : rawCat;
+  let filtered = filterItemsByCategory(parsed, catParam);
+
+  if (!filters.page && !filters.isRssSync) {
+    const { offset, limit } = parsePaging(searchParams);
+    const nextFilters = { ...primaryFilters };
+    let page = 2;
+    let hasMore = hasBrowsePage(primaryRes.html, page);
+
+    // Pages of a single category contain no rows to filter out
+    const extCat = imdbId || filters.extCat ? "" : inferExtCatFromTorznabCat(catParam);
+    if (extCat) {
+      nextFilters.extCat = extCat;
+      page = 1;
+    }
+
+    while (hasMore && filtered.length < offset + limit) {
+      try {
+        const r = await fetchBrowse(q, imdbId, { ...nextFilters, page: String(page) });
+        const pageItems = parseResults(r.html, req, r.baseUrl).map(it => (imdbId ? { ...it, imdbId } : it));
+        parsed = mergeSearchItems(parsed, pageItems);
+        filtered = filterItemsByCategory(parsed, catParam);
+        page++;
+        hasMore = hasBrowsePage(r.html, page);
+      } catch (e) {
+        warn("[api] next page fetch ignored:", e.message || e);
+        break;
+      }
+    }
+  }
+
   const resolved = resolveItemCategories(filtered, catParam, t);
   return paginateItems(resolved, searchParams);
 }
