@@ -286,7 +286,7 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
 | `stremioMaxStreams` | `8` | Maximum number of top-seeded streams resolved per Stremio movie/episode request (`1`–`25`). |
 | `warmEnabled` | `true` | Enables periodic background warming to keep the Cloudflare session active. |
 | `warmQuery` | `"warm"` | Fallback search term used by the warm timer and empty queries. |
-| `warmIntervalMinutes` | `10` | Interval in minutes between background warm runs (`1`–`1440`). |
+| `warmIntervalMinutes` | `10` | Minutes since the last successful request before a background warm run (`1`–`1440`). |
 | `coldThresholdSeconds` | `30` | Duration threshold in seconds above which a warm run is reported as `COLD_OR_CHALLENGE`. |
 | `requestTimeoutMs` | `120000` | Maximum timeout in milliseconds for FlareSolverr and upstream magnet AJAX calls (`15000`–`300000`). |
 | `idleTimeoutMinutes` | `360` | Destroys and recycles the persistent FlareSolverr session after this many minutes of inactivity (`5`–`10080`). |

@@ -179,7 +179,7 @@ function runWarmTick(reason) {
 function rescheduleWarmTimer() {
   const config = getConfig();
   if (warmIntervalHandle) {
-    clearInterval(warmIntervalHandle);
+    clearTimeout(warmIntervalHandle);
     warmIntervalHandle = null;
   }
 
@@ -188,15 +188,28 @@ function rescheduleWarmTimer() {
   }
 
   const intervalMs = Math.max(1, Number(config.warmIntervalMinutes || 10)) * 60 * 1000;
-  warmIntervalHandle = setInterval(() => {
-    runWarmTick("interval").catch(e => {
-      warn("[warm] interval failed", e.message || e);
-    });
-  }, intervalMs);
+  const schedule = delayMs => {
+    warmIntervalHandle = setTimeout(() => {
+      // A recent successful request postpones the run
+      const { sessionReady, lastFetched } = getSessionState();
+      const remainingMs = sessionReady ? lastFetched + intervalMs - Date.now() : 0;
+      if (remainingMs > 0) {
+        schedule(remainingMs);
+        return;
+      }
 
-  if (typeof warmIntervalHandle.unref === "function") {
-    warmIntervalHandle.unref();
-  }
+      schedule(intervalMs);
+      runWarmTick("interval").catch(e => {
+        warn("[warm] interval failed", e.message || e);
+      });
+    }, delayMs);
+
+    if (typeof warmIntervalHandle.unref === "function") {
+      warmIntervalHandle.unref();
+    }
+  };
+
+  schedule(intervalMs);
 }
 
 function startWarmTimer() {

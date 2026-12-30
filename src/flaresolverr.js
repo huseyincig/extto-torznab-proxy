@@ -13,6 +13,7 @@ let sessionBusy = false;
 let fsPending = 0;
 let fsBusy = false;
 let lastUsed = Date.now();
+let lastFetched = 0;
 let activeFailoverBase = "";
 let activeFailoverUntil = 0;
 
@@ -105,6 +106,7 @@ function getSessionState() {
     sessionBusy,
     fsBusy,
     lastUsed,
+    lastFetched,
     activeBaseUrl: getEffectiveBaseUrl()
   };
 }
@@ -467,6 +469,7 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
   await ensureSession();
 
   lastUsed = Date.now();
+  lastFetched = 0;
 
   let pageRes;
 
@@ -508,6 +511,8 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
   if (isCloudflareChallengeHtml(html)) {
     throw new Error("upstream Cloudflare challenge unsolved");
   }
+
+  lastFetched = Date.now();
 
   return {
     html,
