@@ -1,8 +1,8 @@
 const { normalizeBaseUrl } = require("./utils");
 
-function renderQbittorrentPlugin({ publicBaseUrl, apiKey = "", appVersion = "1.1.1" }) {
+function renderQbittorrentPlugin({ publicBaseUrl, apiKey = "", appVersion = "1.1.2" }) {
   const base = normalizeBaseUrl(publicBaseUrl) || "http://127.0.0.1:8998";
-  const cleanVersion = String(appVersion || "1.1.1").replace(/[\r\n]/g, "").trim() || "1.1.1";
+  const cleanVersion = String(appVersion || "1.1.2").replace(/[\r\n]/g, "").trim() || "1.1.2";
   const safeBase = JSON.stringify(base);
   const safeKey = JSON.stringify(String(apiKey || ""));
   const safeVersion = JSON.stringify(cleanVersion);

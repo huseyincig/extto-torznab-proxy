@@ -13,7 +13,8 @@ let sessionBusy = false;
 let fsPending = 0;
 let fsBusy = false;
 let lastUsed = Date.now();
-let lastFetched = 0;
+// Monotonic time of the last successful FlareSolverr fetch
+let lastFetched = null;
 let activeFailoverBase = "";
 let activeFailoverUntil = 0;
 
@@ -35,6 +36,7 @@ onConfigChange((prev, next) => {
       pendingDestroySessionName = prev.sessionName;
     }
     sessionReady = false;
+    lastFetched = null;
   }
 
   if (baseChanged || fallbackChanged) {
@@ -210,6 +212,7 @@ async function destroySessionUnlocked(targetName = "") {
 
   activeSessionName = "";
   sessionReady = false;
+  lastFetched = null;
 }
 
 async function createSessionUnlocked() {
@@ -465,11 +468,21 @@ async function fetchHtmlDirect(targetUrl) {
 }
 
 async function fetchHtmlViaFlaresolverr(targetUrl) {
+  try {
+    const result = await requestViaFlaresolverr(targetUrl);
+    lastFetched = performance.now();
+    return result;
+  } catch (e) {
+    lastFetched = null;
+    throw e;
+  }
+}
+
+async function requestViaFlaresolverr(targetUrl) {
   const config = getConfig();
   await ensureSession();
 
   lastUsed = Date.now();
-  lastFetched = 0;
 
   let pageRes;
 
@@ -511,8 +524,6 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
   if (isCloudflareChallengeHtml(html)) {
     throw new Error("upstream Cloudflare challenge unsolved");
   }
-
-  lastFetched = Date.now();
 
   return {
     html,

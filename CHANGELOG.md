@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.2 — 2026-12-31
+
+- **True Upstream Pagination (`src/torznab.js`, `src/parser.js`, `src/search-query.js`)**:
+  - Searches without an explicit `page` request `page_size=100` and load further `/browse/` pages only while `offset` + `limit` is not yet covered.
+  - Single-category Movies, TV, or Anime searches (without `imdbid` or a native category) fill later results from that category's EXT feed.
+  - Fixed native EXT category requests (`cat=1..8`, `cat=10`) so their results are no longer filtered again as Torznab categories.
+- **Pagination Guards**:
+  - At most 10 follow-up pages per request; offsets of `1100` or more fetch none.
+  - No new follow-up fetch starts after the time budget (`requestTimeoutMs`, capped at 60 seconds) is spent or once the client has disconnected; a fetch already running is not cut off.
+  - Stops early on a page with no new items (the first single-category page is exempt) or, when `cat` is filtered locally, after two consecutive pages without a category match.
+- **Hybrid IMDb First Page**: The first 100 results reserve 50 slots for the primary IMDb query, 25 for season packs, and 25 for title matches; unused slots go to the remaining rows.
+- **Activity-Based Warm Scheduling (`src/warm.js`, `src/flaresolverr.js`)**:
+  - `warmIntervalMinutes` is now counted from the last successful FlareSolverr page fetch, so recent activity postpones the background warm run.
+  - Elapsed time uses a monotonic clock, a due run is deferred while FlareSolverr requests are queued or running (`fsBusy`), session destroy/reset clears the last-fetch time, and a timer generation guard prevents duplicate timers after a reschedule.
+  - A hand-edited `warmIntervalMinutes` is clamped to `1`–`1440` at runtime.
+- **Verification**: **67 / 67** automated unit & integration tests passing (`npm test`), plus live sandbox acceptance on 31 December 2026 against **Prowlarr `v3.1.0.5799`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**, **qBittorrent `v5.3.1`** (`installPlugin`, pipe-URL search, `nova2dl.py`, RSS), **FlareSolverr `v3.5.2`** (session lifecycle), **Stremio** addon routes, PR #7 live multi-page pagination, and **Headless Chrome 153** Web UI (0 console/page errors).
+- **Acknowledgments**: Special thanks to [@maryo](https://github.com/maryo) for [PR #7](https://github.com/huseyincig/extto-torznab-proxy/pull/7) and [PR #8](https://github.com/huseyincig/extto-torznab-proxy/pull/8).
+
 ## 1.1.1 — 2026-12-16
 
 - **Core Runtime, Parser & Failover Bug Fixes**:

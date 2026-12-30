@@ -1,7 +1,21 @@
 {
   "name": "extto-torznab-proxy",
-  "version": "1.1.1",
-  "description": "Self-hosted Generic Torznab gateway for EXT.to / Extranet Torrentbay — built for Prowlarr, Sonarr, Radarr & qBittorrent RSS with hybrid IMDb + title search, uploader/category/sort filtering, FlareSolverr session warming, LRU caching, and 8-language Web UI",
+  "version": "1.1.2",
+  "description": "Self-hosted Generic Torznab gateway and Stremio addon for EXT.to / Extranet Torrentbay — built for Prowlarr, Sonarr, Radarr, qBittorrent & AIOStreams with hybrid IMDb + title search, uploader/category/sort filtering, FlareSolverr/Byparr session warming, LRU caching, and 8-language Web UI",
+  "keywords": [
+    "torznab",
+    "prowlarr",
+    "sonarr",
+    "radarr",
+    "qbittorrent",
+    "stremio",
+    "stremio-addon",
+    "aiostreams",
+    "flaresolverr",
+    "byparr",
+    "extto",
+    "self-hosted"
+  ],
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

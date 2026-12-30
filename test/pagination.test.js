@@ -79,6 +79,175 @@ async function withUpstream(run) {
   }
 }
 
+// Upstream where rowsFor(params, page) decides every page and a next link is always present
+async function withRows(rowsFor, run, suggestion = null) {
+  const prev = { ...srv.getConfig() };
+  const requests = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, opts) => {
+    if (!String(url).includes("imdb.com")) return realFetch(url, opts);
+    return suggestion ? Promise.resolve(Response.json({ d: [suggestion] })) : Promise.reject(new Error("offline"));
+  };
+  const upstream = http.createServer(async (req, res) => {
+    const params = new URL(req.url, "http://x").searchParams;
+    const page = Number(params.get("page") || 1);
+    requests.push(`${page}${params.has("cat") ? `:cat${params.get("cat")}` : ""}`);
+    const rows = (await rowsFor(params, page)).map(({ id, cat = "movies" }) =>
+      `<tr><td><a class="torrent-title-link" href="/item-${id}/">Item ${id}</a><a href="/${cat}/">${cat}</a></td>
+        <td>1 GB</td><td>1</td><td>1 day</td><td>5</td><td>1</td></tr>`).join("");
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<table class="search-table"><tbody>${rows}</tbody></table><a href="/browse/?page=${page + 1}">next</a>`);
+  });
+  await new Promise(r => upstream.listen(0, "127.0.0.1", r));
+
+  srv.resetFailoverState();
+  srv.setConfigForTest({
+    baseUrl: `http://127.0.0.1:${upstream.address().port}`,
+    fallbackBaseUrls: [],
+    tryDirectFirst: true
+  });
+
+  const search = async (query, req = {}) => {
+    requests.length = 0;
+    clearAllCaches();
+    const items = await searchTorznabItems({ headers: { host: "localhost" }, ...req }, new URLSearchParams(query));
+    return { items, ids: items.map(i => Number(i.id)), pages: [...requests] };
+  };
+
+  try {
+    await run(search, requests);
+  } finally {
+    globalThis.fetch = realFetch;
+    await new Promise(r => { upstream.close(r); upstream.closeAllConnections(); });
+    srv.setConfigForTest(prev);
+    srv.resetFailoverState();
+    clearAllCaches();
+  }
+}
+
+const range = (from, count) => Array.from({ length: count }, (_, i) => from + i);
+const rows = (ids, cat) => ids.map(id => ({ id, cat }));
+const endless = (_, page) => rows(range(page * 1000, 100));
+
+test("search pagination: caps follow-up pages and skips offsets beyond the window", async () => {
+  await withRows(endless, async search => {
+    let r = await search("t=search&q=x&offset=1099");
+    assert.deepEqual([r.pages, r.ids.length], [range(1, 11).map(String), 1]);
+
+    for (const offset of [1100, 999999999]) {
+      r = await search(`t=search&q=x&offset=${offset}`);
+      assert.deepEqual([r.pages, r.ids], [["1"], []]);
+    }
+  });
+});
+
+test("search pagination: stops when the follow-up time budget is spent", async t => {
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const slow = (params, page) => {
+    clock += 25000;
+    return endless(params, page);
+  };
+  await withRows(slow, async search => {
+    // Follow-up fetches start at 0s, 25s and 50s of the 60s budget
+    assert.deepEqual((await search("t=search&q=x&offset=900")).pages, ["1", "2", "3", "4"]);
+  });
+});
+
+test("search pagination: stops on a follow-up page without new items", async () => {
+  await withRows(() => rows(range(1000, 100)), async search => {
+    const r = await search("t=search&q=x&offset=100");
+    assert.deepEqual([r.pages, r.ids], [["1", "2"], []]);
+  });
+});
+
+test("search pagination: a repeated first single-category page does not stop the search", async () => {
+  await withRows(endless, async search => {
+    const r = await search("t=search&q=x&cat=2000&offset=100");
+    assert.deepEqual([r.pages, r.ids], [["1", "1:cat1", "2:cat1"], range(2000, 100)]);
+  });
+});
+
+test("search pagination: stops early when follow-up pages do not match the category", async () => {
+  await withRows((_, page) => rows(range(page * 1000, 100), "tv"), async search => {
+    let r = await search("t=search&q=x&cat=3000");
+    assert.deepEqual([r.pages, r.ids], [["1", "2", "3"], []]);
+
+    r = await search("t=search&q=x&ext_cat=2&cat=2000");
+    assert.deepEqual([r.pages, r.ids], [["1:cat2", "2:cat2", "3:cat2"], []]);
+  });
+});
+
+test("search pagination: stops follow-up fetches for a disconnected client", async () => {
+  await withRows(endless, async search => {
+    for (const req of [{ destroyed: true }, { aborted: true }]) {
+      assert.deepEqual((await search("t=search&q=x&offset=300", req)).pages, ["1"]);
+    }
+  });
+});
+
+test("/api: a client disconnect during page 1 stops follow-up fetches", async () => {
+  let pageOneStarted;
+  let releasePageOne;
+  const rowsFor = async (params, page) => {
+    if (page === 1) {
+      pageOneStarted();
+      await new Promise(r => { releasePageOne = r; });
+    }
+    return endless(params, page);
+  };
+
+  await withRows(rowsFor, async (_, requests) => {
+    srv.setConfigForTest({ apiKey: "disconnect-key" });
+    await new Promise(r => srv.server.listen(0, "127.0.0.1", r));
+    try {
+      const started = new Promise(r => { pageOneStarted = r; });
+      let disconnected;
+      let handled;
+      const closed = new Promise(r => { disconnected = r; });
+      const finished = new Promise(r => { handled = r; });
+      srv.server.once("request", (req, res) => {
+        res.once("close", disconnected);
+        const end = res.end.bind(res);
+        res.end = (...args) => {
+          handled();
+          return end(...args);
+        };
+      });
+
+      const client = http.get(`http://127.0.0.1:${srv.server.address().port}/api?t=search&q=x&offset=300&apikey=disconnect-key`);
+      client.on("error", () => {});
+      await started;
+      client.destroy();
+      await closed;
+      releasePageOne();
+      await finished;
+      assert.deepEqual(requests, ["1"]);
+    } finally {
+      await new Promise(r => { srv.server.close(r); srv.server.closeAllConnections(); });
+    }
+  });
+});
+
+test("search pagination: hybrid IMDb first page reserves 50/25/25 slots", async () => {
+  let titleRows = 50;
+  const rowsFor = params => {
+    if (!params.get("imdb_id")) return rows(range(3000, titleRows));
+    return params.get("q") ? rows(range(1000, 100)) : rows(range(2000, 50));
+  };
+
+  await withRows(rowsFor, async search => {
+    const query = "t=tvsearch&imdbid=tt1234567&season=2";
+    let r = await search(query);
+    assert.deepEqual(r.ids, [...range(1000, 50), ...range(2000, 25), ...range(3000, 25)]);
+    assert.ok(r.items.every(i => (Number(i.id) < 3000 ? i.imdbId === "tt1234567" : !i.imdbId)));
+
+    titleRows = 0;
+    r = await search(query);
+    assert.deepEqual(r.ids, [...range(1000, 50), ...range(2000, 25), ...range(1050, 25)]);
+  }, { id: "tt1234567", l: "Some Show", y: 2020 });
+});
+
 test("hasBrowsePage: matches only a pager link to the exact page", () => {
   assert.equal(hasBrowsePage('<a href="/browse/?page=2&amp;q=x">2</a>', 2), true);
   assert.equal(hasBrowsePage('<a href="/browse/?q=x&amp;page=2">2</a>', 2), true);

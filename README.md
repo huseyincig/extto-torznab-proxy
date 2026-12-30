@@ -5,7 +5,7 @@
 [![Prowlarr: v3.1.0.5799 Verified](https://img.shields.io/badge/Prowlarr-v3.1.0.5799%20verified-10b981?logo=checkmarx&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Sonarr: v4.0.20.3014 Verified](https://img.shields.io/badge/Sonarr-v4.0.20.3014%20verified-10b981?logo=sonarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
 [![Radarr: v7.0.3.10918 Verified](https://img.shields.io/badge/Radarr-v7.0.3.10918%20verified-10b981?logo=radarr&logoColor=white)](#-verification--live-arr-stack-acceptance)
-[![Tests: 52/52 Passing](https://img.shields.io/badge/Tests-52%2F52%20Passing-339933?logo=githubactions&logoColor=white)](test/torznab-api.test.js)
+[![Tests: 67/67 Passing](https://img.shields.io/badge/Tests-67%2F67%20Passing-339933?logo=githubactions&logoColor=white)](test/torznab-api.test.js)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-339933?logo=nodedotjs&logoColor=white)](package.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -21,23 +21,23 @@ A high-performance, zero-dependency, self-hosted **Generic Torznab** gateway and
 
 ![Verification and live *arr stack acceptance results](docs/assets/verification-overview.svg)
 
-> EXT Torznab Proxy **v1.1.1** was verified on **16 December 2026** against a live **\*arr stack** (**Prowlarr `v3.1.0.5799`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**), **qBittorrent `v5.3.1`** (`installPlugin`, live search & RSS, `nova3` `nova2dl.py`), **FlareSolverr `v3.5.2`**, **Stremio Web `v6.2.0` + Stremio Server `v4.20.8`**, **AIOStreams `v2.39.2`**, and headless **Chrome 153** Web UI automation on **Node.js `22+`**.
+> EXT Torznab Proxy **v1.1.2** was live-verified on **31 December 2026** against **Prowlarr `v3.1.0.5799`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**, **qBittorrent `v5.3.1`** (`installPlugin`, pipe-URL search, `nova2dl.py`, RSS), **FlareSolverr `v3.5.2`** (session lifecycle), **Stremio** addon routes, live multi-page pagination ([PR #7](https://github.com/huseyincig/extto-torznab-proxy/pull/7)), and headless **Chrome 153** Web UI (0 console/page errors). **Stremio Web `v6.2.0` + Stremio Server `v4.20.8`** playback and **AIOStreams `v2.39.2`** were last verified on **v1.1.1** (**16 December 2026**).
 
-- **Automated Unit & Integration Suite:** **51 / 51** tests passing (`npm test`) across 6 focused test files (`normalize-magnet`, `parser`, `search-query`, `torznab-api`, `stremio`, `webui`), covering built-in Stremio P2P addon (`/stremio/<apikey>/manifest.json` + malformed-path safety), Mirror Failover, fast `/ajax/getSearchMagnet.php` + detail fallback, optional `tryDirectFirst`, RFC 6265 cookie filtering, 192-bit API key & CSRF/bounds hardening, Torznab `o=json`, cached `infohash` + `magneturl`, Python 3 `/extto_torznab_proxy.py` compilation + live `download_torrent()` execution, non-BMP emoji magnet safety, automatic RSS Sync routing, real EXT `add-block` cell & calendar/month-end date parsing, thousands-comma sizes, single-pass HTML entities, non-video category filtering, hybrid IMDb + title merging, 8-language Web UI parity (127 keys/lang), and `vm.Script` client JS validation.
-- **Live Prowlarr, Sonarr, Radarr, Stremio, AIOStreams & qBittorrent `nova3` Acceptance:** End-to-end Mirror Failover recovery (`502` primary → backup), live automatic **RSS Sync**, real release age (`ageMinutes` / `publishDate`) verification, fast search-token magnet resolution + detail fallback, live 1080p P2P playback in **Stremio Web `v6.2.0`** directly from `/stremio/<apikey>/manifest.json`, warning-free **AIOStreams `v2.39.2`** Torznab verification with cached `infohash` + tracker `magneturl`, and full `nova2.py` + `nova2dl.py` execution of `/qbittorrent-plugin.py`.
+- **Automated Unit & Integration Suite:** **67 / 67** tests passing (`npm test`) across 8 focused test files (`normalize-magnet`, `parser`, `search-query`, `torznab-api`, `pagination`, `warm`, `stremio`, `webui`), covering upstream pagination and its limits (including a real HTTP client disconnect), activity-based warm scheduling (lock deferral and `warmIntervalMinutes` clamping), built-in Stremio P2P addon (`/stremio/<apikey>/manifest.json` + malformed-path safety), Mirror Failover, fast `/ajax/getSearchMagnet.php` + detail fallback, optional `tryDirectFirst`, RFC 6265 cookie filtering, 192-bit API key & CSRF/bounds hardening, Torznab `o=json`, cached `infohash` + `magneturl`, Python 3 `/extto_torznab_proxy.py` compilation + live `download_torrent()` execution, non-BMP emoji magnet safety, automatic RSS Sync routing, real EXT `add-block` cell & calendar/month-end date parsing, thousands-comma sizes, single-pass HTML entities, non-video category filtering, hybrid IMDb + title merging, 8-language Web UI parity (127 keys/lang), and `vm.Script` client JS validation.
+- **Live Prowlarr, Sonarr, Radarr, Stremio, AIOStreams & qBittorrent `nova3` Acceptance (`v1.1.1`):** End-to-end Mirror Failover recovery (`502` primary → backup), live automatic **RSS Sync**, real release age (`ageMinutes` / `publishDate`) verification, fast search-token magnet resolution + detail fallback, live 1080p P2P playback in **Stremio Web `v6.2.0`** directly from `/stremio/<apikey>/manifest.json`, warning-free **AIOStreams `v2.39.2`** Torznab verification with cached `infohash` + tracker `magneturl`, and full `nova2.py` + `nova2dl.py` execution of `/qbittorrent-plugin.py`.
 - **Zero External Runtime Dependencies:** Modular `src/` architecture built strictly on the Node.js `>=22` standard library (`http`, `crypto`, `fs`, native `fetch`) and packaged as a lightweight multi-arch (`linux/amd64`, `linux/arm64`) Alpine Docker image.
 
 ### Verified \*arr Stack Compatibility Matrix
 
 | Component | Verified Version | Runtime | Verified Integration & Capabilities |
 | :--- | :---: | :---: | :--- |
-| **Prowlarr** | `v3.1.0.5799` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` single-page sync, automatic RSS Sync (`age=0&sort=age&order=desc`), HTTP 429/502 Mirror Failover, `{ImdbId:...}` / `q=tt...` manual search extraction, unclassified (`7000`) category resolution, and full App Sync to Sonarr & Radarr. |
+| **Prowlarr** | `v3.1.0.5799` | `.NET 10.0.15` | `Generic Torznab` indexer validation, `<limits max="100" default="100" />` 100-row pages with offset/limit paging (RSS Sync stays single-page), automatic RSS Sync (`age=0&sort=age&order=desc`), HTTP 429/502 Mirror Failover, `{ImdbId:...}` / `q=tt...` manual search extraction, unclassified (`7000`) category resolution, and full App Sync to Sonarr & Radarr. |
 | **Sonarr** | `v4.0.20.3014` | `.NET 6.0.13` | Automatic **RSS Sync** grabbing (`cat=2` / `age=0` latest uploads with accurate `<pubDate>` ages), Tier 0 `imdbid` + `season`/`ep` (`SxxExx`) searches, hybrid IMDb title resolution + text search merging, `"Season X Complete"` & `Sxx` Full Season Pack detection, Special (`S00Exx`) & Daily (`YYYY.MM.DD`) episode searches. |
 | **Radarr** | `v7.0.3.10918` | `.NET 10.0.15` | Automatic **RSS Sync** grabbing (`cat=1&sort=age&order=desc` with accurate `<pubDate>` ages & row-level IMDb IDs), `t=movie&imdbid=tt...` hybrid IMDb + resolved `"Title Year"` search merging, year-disambiguated release matching, and multi-quality codec/audio tag parsing (`2160p REMUX`, `TrueHD 7.1`, `DDP5.1`, `H.264`, `H.265`). |
 | **qBittorrent / Stremio / AIOStreams / autobrr** | `qBittorrent nova3`, `Stremio v6.2.0`, `AIOStreams v2.39.2` | Python 3 / Stremio / Torznab | Built-in **Stremio P2P Addon** (`/stremio/<apikey>/manifest.json`), warning-free **AIOStreams** / **StremThru** Torznab bridge support (`infohash` + `magneturl` trackers + `o=json`), and one-click **qBittorrent Search Plugin** (`/qbittorrent-plugin.py` with `download_torrent` `302 -> magnet:` support). |
 | **FlareSolverr / Byparr** | `v3.3.21+` / `latest` | Chromium / Python | Persistent session (`sessions.create`), mutex-serialized request queue (`withFsLock`), optional `tryDirectFirst` with instant Cloudflare challenge fallback, automatic Mirror Failover, and background warm timer. |
 
-See the [CHANGELOG](CHANGELOG.md) for full `v1.1.1` security/reliability fixes and `v1.1.0` feature notes.
+See the [CHANGELOG](CHANGELOG.md) for `v1.1.2` pagination and warm scheduling changes, `v1.1.1` security/reliability fixes, and `v1.1.0` feature notes.
 
 ---
 
@@ -112,7 +112,7 @@ docker compose up -d
 For a pinned release version, use:
 
 ```yaml
-image: ghcr.io/huseyincig/extto-torznab-proxy:1.1.1
+image: ghcr.io/huseyincig/extto-torznab-proxy:1.1.2
 ```
 
 ### 🌐 Optional Container Environment Variables
@@ -286,7 +286,7 @@ The Web UI automatically detects your browser's language (**English**, **Turkish
 | `stremioMaxStreams` | `8` | Maximum number of top-seeded streams resolved per Stremio movie/episode request (`1`–`25`). |
 | `warmEnabled` | `true` | Enables periodic background warming to keep the Cloudflare session active. |
 | `warmQuery` | `"warm"` | Fallback search term used by the warm timer and empty queries. |
-| `warmIntervalMinutes` | `10` | Minutes since the last successful request before a background warm run (`1`–`1440`). |
+| `warmIntervalMinutes` | `10` | Minutes since the last successful FlareSolverr page fetch before a background warm run (`1`–`1440`). |
 | `coldThresholdSeconds` | `30` | Duration threshold in seconds above which a warm run is reported as `COLD_OR_CHALLENGE`. |
 | `requestTimeoutMs` | `120000` | Maximum timeout in milliseconds for FlareSolverr and upstream magnet AJAX calls (`15000`–`300000`). |
 | `idleTimeoutMinutes` | `360` | Destroys and recycles the persistent FlareSolverr session after this many minutes of inactivity (`5`–`10080`). |
@@ -329,7 +329,7 @@ In addition to standard \*arr queries, `/api?t=search` supports native EXT `/bro
 | `age` | `0`, `1`, `2`, `3`, `4` | Upload time range (`0` = 24h, `1` = 3 days, `2` = 1 week, `3` = 2 weeks, `4` = 1 month). |
 | `ext_cat` *(or `site_cat`)* | `1`–`8`, `10` | Native EXT category ID (`1` = Movies, `2` = TV, `3` = Music, `4` = Games, `5` = Applications, `6` = Books, `7` = Anime, `8` = Other, `10` = XXX). Also accepted via `cat=1..8` or `cat=10`. |
 | `sub_cat` | `1`–`999` | Native EXT subcategory ID (e.g. `3` = Dual Audio, `53` = 4K/UHD, `65` = 3D). |
-| `page` | `1`–`100` | Fetch only this upstream `/browse/` page. When omitted, searches load as many pages of 100 rows as `offset` + `limit` need. |
+| `page` | `1`–`100` | Fetch only this upstream `/browse/` page. When omitted, searches request 100 rows per page and load follow-up pages as `offset` + `limit` need, up to `MAX_FOLLOWUP_PAGES` (10); time budget and early-stop rules may end sooner. RSS Sync never fetches follow-up pages. |
 | `with_adult` | `0`, `1`, `false`, `true` | Per-request adult content override without altering global settings. |
 
 Example qBittorrent RSS feed URL (latest Movie uploads from uploader `PSA`, sorted by seeders descending):
@@ -360,14 +360,14 @@ This repository includes GitHub Actions workflows (`.github/workflows/ci.yml` an
 
 ```text
 ghcr.io/huseyincig/extto-torznab-proxy:latest
-ghcr.io/huseyincig/extto-torznab-proxy:1.1.1
+ghcr.io/huseyincig/extto-torznab-proxy:1.1.2
 ```
 
 Push a version tag to trigger a release build:
 
 ```bash
-git tag v1.1.1
-git push origin v1.1.1
+git tag v1.1.2
+git push origin v1.1.2
 ```
 
 ---
@@ -380,7 +380,7 @@ git push origin v1.1.1
 - `src/search-query.js`, `src/parser.js`: Hybrid IMDb + RSS Sync query builder, EXT `add-block` HTML & calendar date parser, non-video category filter, and row-level IMDb extraction.
 - `src/torznab.js`, `src/magnet.js`, `src/stremio.js`, `src/qbittorrent-plugin.js`: Torznab XML & `o=json` endpoints, cached `infohash` + `magneturl` enrichment, fast `/ajax/getSearchMagnet.php` + detail-page magnet resolver, built-in Stremio P2P addon, and dynamic Python 3 qBittorrent Search Plugin generator.
 - `src/ui/`: 8-language dictionary (`i18n.js`), HTML template (`page.js`), standalone browser script (`client.js`), and stylesheet (`styles.css`).
-- `test/`: Modular unit & integration test suite (`normalize-magnet.test.js`, `parser.test.js`, `search-query.test.js`, `torznab-api.test.js`, `stremio.test.js`, `webui.test.js`).
+- `test/`: Modular unit & integration test suite (`normalize-magnet.test.js`, `parser.test.js`, `search-query.test.js`, `torznab-api.test.js`, `pagination.test.js`, `warm.test.js`, `stremio.test.js`, `webui.test.js`).
 - `examples/docker-compose.yml` & `examples/config.example.json`: Production Docker Compose stack and reference configuration.
 - `docs/assets/`: Automated verification badge card (`verification-overview.svg`) and Web UI dashboard screenshot (`webui-preview.png`).
 - `SECURITY.md` & `PRIVACY.md`: Deployment security guidelines, vulnerability reporting policy, and GDPR / KVKK / CCPA self-hosted data-handling disclosure.

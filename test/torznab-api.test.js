@@ -4,8 +4,8 @@ const http = require("node:http");
 
 const srv = require("../server.js");
 
-test("APP_VERSION is 1.1.1", () => {
-  assert.equal(srv.APP_VERSION, "1.1.1");
+test("APP_VERSION is 1.1.2", () => {
+  assert.equal(srv.APP_VERSION, "1.1.2");
 });
 
 test("torznabCapsXml: exposes only Movies (2000), TV (5000), and Anime (5070) and respects enableImdbSearch toggle", () => {

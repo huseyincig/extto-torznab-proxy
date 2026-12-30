@@ -1,5 +1,5 @@
 const { getConfig, onConfigChange } = require("./config");
-const { log, warn, normalizeBaseUrl } = require("./utils");
+const { log, warn, normalizeBaseUrl, positiveInt } = require("./utils");
 const { searchCache, clearExpiredCache } = require("./cache");
 const { getSessionState, getEffectiveBaseUrl, withSessionLock, withFsLock, destroySessionUnlocked } = require("./flaresolverr");
 const { buildBrowsePath } = require("./search-query");
@@ -10,6 +10,7 @@ let currentWarm = null;
 let warmPromise = null;
 let warmIntervalHandle = null;
 let timersStarted = false;
+let warmTimerGen = 0;
 
 onConfigChange((prev, next) => {
   if (
@@ -176,8 +177,22 @@ function runWarmTick(reason) {
   });
 }
 
+// Returns 0 when a warm run is due now
+function computeNextWarmDelayMs(state, intervalMs, nowMs) {
+  if (state.fsBusy) {
+    return Math.min(intervalMs, 30000);
+  }
+  // A recent successful request postpones the run
+  if (state.sessionReady && state.lastFetched !== null) {
+    const remainingMs = Math.min(state.lastFetched + intervalMs - nowMs, intervalMs);
+    if (remainingMs > 50) return remainingMs;
+  }
+  return 0;
+}
+
 function rescheduleWarmTimer() {
   const config = getConfig();
+  const gen = ++warmTimerGen;
   if (warmIntervalHandle) {
     clearTimeout(warmIntervalHandle);
     warmIntervalHandle = null;
@@ -187,21 +202,24 @@ function rescheduleWarmTimer() {
     return;
   }
 
-  const intervalMs = Math.max(1, Number(config.warmIntervalMinutes || 10)) * 60 * 1000;
+  // config.json may be hand-edited; setTimeout fires after 1ms on NaN or values above 2^31-1
+  const intervalMs = positiveInt(config.warmIntervalMinutes, 10, 1, 1440) * 60 * 1000;
   const schedule = delayMs => {
     warmIntervalHandle = setTimeout(() => {
-      // A recent successful request postpones the run
-      const { sessionReady, lastFetched } = getSessionState();
-      const remainingMs = sessionReady ? lastFetched + intervalMs - Date.now() : 0;
-      if (remainingMs > 0) {
-        schedule(remainingMs);
+      const nextDelayMs = computeNextWarmDelayMs(getSessionState(), intervalMs, performance.now());
+      if (nextDelayMs > 0) {
+        schedule(nextDelayMs);
         return;
       }
 
-      schedule(intervalMs);
-      runWarmTick("interval").catch(e => {
-        warn("[warm] interval failed", e.message || e);
-      });
+      runWarmTick("interval")
+        .catch(e => {
+          warn("[warm] interval failed", e.message || e);
+        })
+        .finally(() => {
+          // A reschedule or disable during the run owns the timer now
+          if (gen === warmTimerGen) schedule(intervalMs);
+        });
     }, delayMs);
 
     if (typeof warmIntervalHandle.unref === "function") {
@@ -273,6 +291,7 @@ module.exports = {
   getLastWarmRunView,
   doWarm,
   runWarmTick,
+  computeNextWarmDelayMs,
   rescheduleWarmTimer,
   startWarmTimer,
   startBackgroundTimers

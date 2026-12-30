@@ -38,6 +38,9 @@ const {
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
+const SECONDARY_PAGE_SLOTS = 25;
+const MAX_FOLLOWUP_PAGES = 10;
+const MAX_FOLLOWUP_BUDGET_MS = 60000;
 
 async function fetchBrowse(q, imdbId = "", filters = null) {
   const config = getConfig();
@@ -374,8 +377,21 @@ async function searchTorznabItems(req, searchParams) {
       }
     }
 
-    // Keep the secondary results within the first 100 items
-    parsed = mergeSearchItems(parsed.slice(0, DEFAULT_PAGE_SIZE), seasonPackItems, titleItems, parsed);
+    // Reserve room for every source in the first 100 items; unused slots go to the remaining rows
+    const reserved = new Set();
+    const reserve = (list, count) => {
+      const picked = list.filter(it => !reserved.has(it.id)).slice(0, count);
+      for (const it of picked) reserved.add(it.id);
+      return picked;
+    };
+    parsed = mergeSearchItems(
+      reserve(parsed, DEFAULT_PAGE_SIZE),
+      reserve(seasonPackItems, SECONDARY_PAGE_SLOTS),
+      reserve(titleItems, SECONDARY_PAGE_SLOTS),
+      parsed,
+      seasonPackItems,
+      titleItems
+    );
   }
 
   // Native EXT categories (cat=1..8, 10) are already filtered by the site
@@ -396,14 +412,39 @@ async function searchTorznabItems(req, searchParams) {
       page = 1;
     }
 
-    while (hasMore && filtered.length < offset + limit) {
+    const budgetMs = Math.min(Number(config.requestTimeoutMs || 120000), MAX_FOLLOWUP_BUDGET_MS);
+    const deadline = performance.now() + budgetMs;
+    const reachable = offset < (1 + MAX_FOLLOWUP_PAGES) * MAX_PAGE_SIZE;
+    let fetched = 0;
+    let unmatchedPages = 0;
+
+    while (reachable && hasMore && filtered.length < offset + limit) {
+      if (req && (req.destroyed || req.aborted)) break;
+      if (fetched >= MAX_FOLLOWUP_PAGES) {
+        warn("[api] follow-up page cap reached:", MAX_FOLLOWUP_PAGES);
+        break;
+      }
+      if (performance.now() >= deadline) {
+        warn("[api] follow-up time budget reached:", `${budgetMs}ms`);
+        break;
+      }
+
       try {
         const r = await fetchBrowse(q, imdbId, { ...nextFilters, page: String(page) });
         const pageItems = parseResults(r.html, req, r.baseUrl).map(it => (imdbId ? { ...it, imdbId } : it));
+        const parsedCount = parsed.length;
+        const filteredCount = filtered.length;
+        // The first single-category page may only repeat rows of the mixed first page
+        const restart = Boolean(extCat) && page === 1;
         parsed = mergeSearchItems(parsed, pageItems);
         filtered = filterItemsByCategory(parsed, catParam);
+        fetched++;
         page++;
         hasMore = hasBrowsePage(r.html, page);
+
+        if (parsed.length === parsedCount && !restart) break;
+        unmatchedPages = filtered.length === filteredCount ? unmatchedPages + 1 : 0;
+        if (catParam && !extCat && unmatchedPages >= 2) break;
       } catch (e) {
         warn("[api] next page fetch ignored:", e.message || e);
         break;
