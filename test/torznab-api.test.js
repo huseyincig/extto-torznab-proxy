@@ -455,7 +455,7 @@ test("Mirror failover, tryDirectFirst, and fast getSearchMagnet.php with detail-
     assert.equal(rSearch.status, 200);
     const jSearch = await rSearch.json();
     assert.equal(jSearch.channel.item.length, 1);
-    assert.equal(jSearch.channel.item[0].title, "Failover Movie 2026 1080p");
+    assert.equal(jSearch.channel.item[0].title, "Failover.Movie.2026.1080p");
     assert.equal(srv.getEffectiveBaseUrl(), backupUrl);
 
     // 2. /health exposes activeBaseUrl = backupUrl
@@ -596,7 +596,7 @@ test("FlareSolverr HTTP 429 failover, cross-origin direct redirect blocking, and
     assert.equal(r429.status, 200);
     const j429 = await r429.json();
     assert.equal(j429.channel.item.length, 1);
-    assert.equal(j429.channel.item[0].title, "Rate Limit Failover 2026 1080p");
+    assert.equal(j429.channel.item[0].title, "Rate.Limit.Failover.2026.1080p");
     assert.equal(srv.getEffectiveBaseUrl(), backupUrl);
 
     // 2. fetchHtmlDirect MUST block cross-origin 302 redirects and NEVER hit externalOrigin

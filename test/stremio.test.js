@@ -120,6 +120,7 @@ test("Built-in Stremio addon: auth, CORS, disable switch, and live stream resolu
     assert.equal(data.streams.length, 2);
     assert.equal(data.streams[0].infoHash, "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c");
     assert.match(data.streams[0].name, /6200/);
+    assert.match(data.streams[0].title, /^Dune Part Two 2024 1080p BluRay x265-PSA\n/);
     assert.deepEqual(data.streams[0].sources, ["tracker:udp://tracker.opentrackr.org:1337/announce"]);
     assert.equal(data.streams[1].infoHash, "08ada5a7a6183aae1e09d831df6748d566095a10");
 

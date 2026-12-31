@@ -356,7 +356,7 @@ function resolveItemCategories(items, catParam = "", searchType = "") {
       return item;
     }
 
-    const looksLikeTv = /\b(?:S\d{1,2}(?:E\d{1,3})?|Season\s+\d{1,2}|\d{1,2}x\d{2,3}|(?:19|20)\d{2}\.\d{2}\.\d{2})\b/i.test(item.title || "");
+    const looksLikeTv = /\b(?:S\d{1,2}(?:E\d{1,3})?|Season\s+\d{1,2}|\d{1,2}x\d{2,3}|(?:19|20)\d{2}\.\d{2}\.\d{2})\b/i.test(normalizeTitle(item.title));
     let resolvedCat = 2000;
 
     if (allowMovies && !allowTv && !allowAnime) {
@@ -458,7 +458,7 @@ function parseResults(html, req, baseOverride = "") {
     const category = categoryFromRow(row);
 
     let relPath = toRelativeTorrentPath(found.href);
-    const title = normalizeTitle(found.text);
+    const title = stripTags(found.text, "");
 
     if (!title || !relPath) continue;
 

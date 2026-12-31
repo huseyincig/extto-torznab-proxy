@@ -143,6 +143,24 @@ test("mergeSearchItems: deduplicates items by id and preserves item-level imdbId
   assert.doesNotMatch(itemMatches[1], /name="imdb"/);
 });
 
+test("parseResults: keeps release names as published and removes search highlighting without adding spaces", () => {
+  const cases = [
+    ["Movie.Name.2026.1080p.WEB-DL.DDP5.1.H.264-GROUP", "Movie.Name.2026.1080p.WEB-DL.DDP5.1.H.264-GROUP"],
+    ["<b><span>Severance</span>.<span>S02E10</span>.1080p.x265-<span>ELiTE</span></b>", "Severance.S02E10.1080p.x265-ELiTE"],
+    ["[Group] Show_Name - 09 (ENG_SUB) [58.4GB].mkv", "[Group] Show_Name - 09 (ENG_SUB) [58.4GB].mkv"],
+    [" Tom &amp; Jerry &lt;3&gt;\n  2026 ", "Tom & Jerry <3> 2026"]
+  ];
+  for (const [html, expected] of cases) {
+    const row = `<table class="search-table"><tbody><tr><td><a class="torrent-title-link" href="/item-101/">${html}</a></td></tr></tbody></table>`;
+    assert.equal(srv.parseResults(row, { headers: { host: "x" } })[0].title, expected);
+  }
+});
+
+test("resolveItemCategories: recognizes TV tokens in dotted and underscored release names", () => {
+  const items = ["Show.Name.S01E02.1080p", "Show_Name_S01E02_1080p", "Show.Name.Season.1.1080p", "Movie.Name.2026.1080p"].map(title => ({ title, category: 7000 }));
+  assert.deepEqual(srv.resolveItemCategories(items).map(i => i.category), [5000, 5000, 5000, 2000]);
+});
+
 test("normalizeTitle: preserves audio channels (5.1, 7.1, 2.0), video codecs (H.264, H.265), and daily dates (YYYY.MM.DD)", () => {
   assert.equal(
     srv.normalizeTitle("Movie.Name.2026.1080p.WEB-DL.DDP5.1.Atmos.7.1.AAC2.0.H.264-GROUP"),
