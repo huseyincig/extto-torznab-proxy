@@ -39,7 +39,7 @@ const {
   getSessionState,
   withSessionLock,
   withFsLock,
-  resetSession,
+  resetSolverSession,
   destroySessionUnlocked,
   cookieMatchesTarget,
   cookiesToHeader,
@@ -81,6 +81,7 @@ const {
 const {
   getWarmSnapshot,
   doWarm,
+  isWarmScheduled,
   startBackgroundTimers
 } = require("./src/warm");
 const {
@@ -168,7 +169,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && u.pathname === "/health") {
       const config = getConfig();
-      const { sessionReady, sessionBusy, fsBusy, lastUsed, activeBaseUrl } = getSessionState();
+      const { sessionReady, sessionMode, solverReady, sessionBusy, fsBusy, lastUsed, activeBaseUrl } = getSessionState();
       const { lastWarm, currentWarm } = getWarmSnapshot();
 
       return send(res, 200, "application/json; charset=utf-8", JSON.stringify({
@@ -179,11 +180,15 @@ const server = http.createServer(async (req, res) => {
         activeBaseUrl: redactUrlForLog(activeBaseUrl),
         fallbackBaseUrls: parseFallbackBaseUrls(config.fallbackBaseUrls).map(redactUrlForLog),
         tryDirectFirst: Boolean(config.tryDirectFirst),
+        magnetEnclosures: Boolean(config.magnetEnclosures),
         stremioEnabled: config.stremioEnabled !== false,
         stremioMaxStreams: Number(config.stremioMaxStreams || 8),
         flaresolverrUrl: redactUrlForLog(config.flaresolverrUrl),
         sessionName: config.sessionName,
         sessionReady,
+        sessionMode,
+        solverReady,
+        warmScheduled: isWarmScheduled(),
         sessionBusy,
         fsBusy,
         idleSeconds: Math.floor((Date.now() - lastUsed) / 1000),
@@ -239,10 +244,9 @@ const server = http.createServer(async (req, res) => {
       if (isCrossSiteBrowserRequest(req)) {
         return send(res, 403, "application/json; charset=utf-8", JSON.stringify({ ok: false, error: "Cross-site request blocked" }));
       }
-      await withFsLock(async () => {
-        await resetSession();
-      });
-      return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ ok: true, sessionReset: true }, null, 2));
+      const { sessionReset } = await withFsLock(resetSolverSession);
+      const { sessionMode } = getSessionState();
+      return send(res, 200, "application/json; charset=utf-8", JSON.stringify({ ok: true, sessionReset, sessionMode }, null, 2));
     }
 
     if (req.method === "GET" && u.pathname === "/api") {

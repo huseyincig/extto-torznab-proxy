@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 
 const srv = require("../server.js");
-const { computeNextWarmDelayMs, rescheduleWarmTimer, startBackgroundTimers, getWarmSnapshot } = require("../src/warm");
+const { computeNextWarmDelayMs, rescheduleWarmTimer, startBackgroundTimers, getWarmSnapshot, getWarmBadgeText } = require("../src/warm");
 const { getSessionState, fetchHtmlViaFlaresolverr, resetSession, withFsLock } = require("../src/flaresolverr");
 const { clearAllCaches } = require("../src/cache");
 
@@ -16,6 +16,7 @@ async function withFlareSolverr(run) {
   const prev = { ...srv.getConfig() };
   const mode = { fail: false, onGet: null };
   const server = http.createServer(async (req, res) => {
+    if (req.method === "GET") return res.end(JSON.stringify({ msg: "FlareSolverr is ready!" }));
     let body = "";
     for await (const chunk of req) body += chunk;
     const { cmd } = JSON.parse(body);
@@ -54,6 +55,46 @@ test("computeNextWarmDelayMs: defers for recent success or busy queue only", () 
   assert.equal(computeNextWarmDelayMs({ ...state, lastFetched: null }, interval, 1000), 0);
   // A clock that is behind the stored time never delays more than one interval
   assert.equal(computeNextWarmDelayMs({ ...state, lastFetched: 2 ** 40 }, interval, 0), interval);
+});
+
+test("computeNextWarmDelayMs: skips a stateless solver only until its latch expires", () => {
+  const interval = 10 * MINUTE;
+  const state = { sessionMode: "stateless", statelessUntil: 5000, sessionReady: false, fsBusy: false, lastFetched: null };
+
+  assert.equal(computeNextWarmDelayMs(state, interval, 4999), interval);
+  assert.equal(computeNextWarmDelayMs(state, interval, 5000), 0);
+});
+
+test("warm badge and /health: warm is scheduled again once the stateless latch expires", async t => {
+  const prev = { ...srv.getConfig() };
+  let clock = 1000;
+  t.mock.method(performance, "now", () => clock);
+  const solver = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/") {
+      res.writeHead(301, { location: "/docs" });
+      return res.end();
+    }
+    res.end(JSON.stringify({ status: "ok", solution: { status: 200, response: "<html>ok</html>" } }));
+  });
+  await new Promise(r => solver.listen(0, "127.0.0.1", r));
+  await new Promise(r => srv.server.listen(0, "127.0.0.1", r));
+  const get = async path => (await fetch(`http://127.0.0.1:${srv.server.address().port}${path}`)).text();
+
+  try {
+    srv.setConfigForTest({ flaresolverrUrl: `http://127.0.0.1:${solver.address().port}/v1`, warmEnabled: true });
+    await fetchHtmlViaFlaresolverr("http://upstream.invalid/a");
+    assert.equal(getWarmBadgeText(), "Off");
+    assert.equal(JSON.parse(await get("/health")).warmScheduled, false);
+
+    clock += 60 * MINUTE;
+    assert.equal(getWarmBadgeText(), "On");
+    assert.equal(JSON.parse(await get("/health")).warmScheduled, true);
+    assert.match(await get("/"), /"warmScheduled":true/);
+  } finally {
+    await new Promise(r => { srv.server.close(r); srv.server.closeAllConnections(); });
+    await new Promise(r => { solver.close(r); solver.closeAllConnections(); });
+    srv.setConfigForTest({ ...prev, warmEnabled: false });
+  }
 });
 
 test("fetchHtmlViaFlaresolverr: lastFetched lifecycle", async t => {

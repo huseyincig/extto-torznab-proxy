@@ -68,6 +68,53 @@ test("applyEnvOverrides: applies FLARESOLVERR_URL, BASE_URL, PUBLIC_URL, SESSION
   assert.deepEqual(unchanged, base);
 });
 
+test("magnetEnclosures: MAGNET_ENCLOSURES env override and settings form checkbox", () => {
+  for (const [raw, expected] of [["true", true], [" TRUE ", true], ["1", true]]) {
+    assert.equal(srv.applyEnvOverrides({ magnetEnclosures: false }, { MAGNET_ENCLOSURES: raw }).magnetEnclosures, expected, raw);
+  }
+  for (const raw of ["false", "0"]) {
+    assert.equal(srv.applyEnvOverrides({ magnetEnclosures: true }, { MAGNET_ENCLOSURES: raw }).magnetEnclosures, false, raw);
+  }
+  for (const raw of ["yes", "", "  "]) {
+    assert.equal(srv.applyEnvOverrides({ magnetEnclosures: true }, { MAGNET_ENCLOSURES: raw }).magnetEnclosures, true, raw);
+    assert.equal(srv.applyEnvOverrides({ magnetEnclosures: false }, { MAGNET_ENCLOSURES: raw }).magnetEnclosures, false, raw);
+  }
+
+  assert.equal(srv.parseForm("magnetEnclosures=on").magnetEnclosures, true);
+  assert.equal(srv.parseForm("").magnetEnclosures, false);
+});
+
+test("magnetEnclosures: Web UI checkbox state, /health field and 131 i18n keys per language", async () => {
+  for (const code of srv.SUPPORTED_UI_LANGS) {
+    const dict = srv.UI_I18N[code];
+    assert.equal(Object.keys(dict).length, 131, code);
+    assert.ok(dict.magnetEnclosures && dict.magnetEnclosuresHint, code);
+  }
+
+  const prev = srv.getConfig().magnetEnclosures;
+  const server = srv.server;
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+
+  try {
+    for (const enabled of [false, true]) {
+      srv.setConfigForTest({ magnetEnclosures: enabled });
+      const html = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+      const input = html.match(/<input id="magnetEnclosures" type="checkbox" name="magnetEnclosures"[^>]*>/);
+      assert.ok(input, "Expected magnetEnclosures checkbox in Web UI");
+      assert.equal(input[0].includes("checked"), enabled);
+      assert.ok(html.includes('data-i18n="magnetEnclosures"'));
+      assert.ok(html.includes('data-i18n="magnetEnclosuresHint"'));
+
+      const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+      assert.equal(health.magnetEnclosures, enabled);
+    }
+  } finally {
+    await new Promise((r) => server.close(r));
+    srv.setConfigForTest({ magnetEnclosures: prev });
+  }
+});
+
 test("GET / Web UI: inline <script> parses cleanly, preserves custom baseUrl, and contains RSS URL builder before sticky actions", async () => {
   const vm = require("node:vm");
   const prevBase = srv.getConfig().baseUrl;

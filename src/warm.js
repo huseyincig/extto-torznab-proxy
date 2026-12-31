@@ -49,6 +49,15 @@ function getCurrentWarmState() {
   return runningSeconds >= Number(config.coldThresholdSeconds || 30) ? "CHALLENGE" : "RUNNING";
 }
 
+// An expired latch no longer counts, so that an idle proxy probes the solver again
+function isStatelessLatched(state, nowMs) {
+  return state.sessionMode === "stateless" && nowMs < state.statelessUntil;
+}
+
+function isWarmScheduled() {
+  return Boolean(getConfig().warmEnabled) && !isStatelessLatched(getSessionState(), performance.now());
+}
+
 function getWarmBadgeText() {
   const config = getConfig();
   if (!config.warmEnabled) {
@@ -62,7 +71,7 @@ function getWarmBadgeText() {
     return state === "CHALLENGE" ? `Challenge ${runningSeconds}s` : `Running ${runningSeconds}s`;
   }
 
-  return "On";
+  return isWarmScheduled() ? "On" : "Off";
 }
 
 function getWarmAgeView() {
@@ -179,6 +188,10 @@ function runWarmTick(reason) {
 
 // Returns 0 when a warm run is due now
 function computeNextWarmDelayMs(state, intervalMs, nowMs) {
+  // A stateless solver keeps no session to warm
+  if (isStatelessLatched(state, nowMs)) {
+    return intervalMs;
+  }
   if (state.fsBusy) {
     return Math.min(intervalMs, 30000);
   }
@@ -286,6 +299,7 @@ module.exports = {
   formatDurationView,
   getCurrentWarmSeconds,
   getCurrentWarmState,
+  isWarmScheduled,
   getWarmBadgeText,
   getWarmAgeView,
   getLastWarmRunView,

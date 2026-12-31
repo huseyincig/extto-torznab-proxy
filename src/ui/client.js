@@ -66,13 +66,16 @@
   }
 
   function applyInitialStatus() {
-    setText("sessionStatus", (dict.session || "Session") + ": " + (initialStatus.sessionReady ? (dict.ready || "Ready") : (dict.cold || "Cold")));
+    var sessionText = initialStatus.sessionMode === "stateless"
+      ? (dict.stateless || "Stateless")
+      : (initialStatus.sessionReady ? (dict.ready || "Ready") : (dict.cold || "Cold"));
+    setText("sessionStatus", (dict.session || "Session") + ": " + sessionText);
 
     if (initialStatus.currentWarmSeconds !== null) {
       var warmRunState = initialStatus.currentWarmState === "CHALLENGE" ? (dict.challengeState || "CHALLENGE") : (dict.runningState || "RUNNING");
       setText("warmStatus", (dict.warm || "Warm") + ": " + warmRunState + " " + initialStatus.currentWarmSeconds + "s");
     } else {
-      setText("warmStatus", (dict.warm || "Warm") + ": " + (initialStatus.warmEnabled ? (dict.on || "On") : (dict.off || "Off")));
+      setText("warmStatus", (dict.warm || "Warm") + ": " + (initialStatus.warmScheduled ? (dict.on || "On") : (dict.off || "Off")));
     }
 
     setText("fsStatus", "FlareSolverr: " + (initialStatus.fsBusy ? (dict.busy || "Busy") : (dict.idle || "Idle")));
@@ -425,7 +428,9 @@
 
       var j = await callJson("/session/reset", { method: "POST" });
 
-      showToast((dict.sessionResetOk || "Session reset completed"), "ok");
+      showToast(j.sessionReset === false
+        ? (dict.sessionResetStateless || "Stateless solver: there is no session to reset")
+        : (dict.sessionResetOk || "Session reset completed"), "ok");
 
       setTimeout(function () {
         window.location.reload();

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.3 — 2026-12-31
+
+- **Byparr / Stateless Solver Compatibility (`src/flaresolverr.js`, `src/warm.js`, `server.js`, `src/ui/*`)** ([Issue #9](https://github.com/huseyincig/extto-torznab-proxy/issues/9)):
+  - Solver capability is detected automatically, with no new setting. A root URL probe has three results: `stateless` (redirect to `/docs`, Byparr), `sessions` (FlareSolverr greeting), or `unknown`.
+  - A `stateless` probe, or a refused `sessions.create` on an `unknown` solver followed by a usable sessionless `request.get`, switches the proxy to stateless requests. `501 Not Implemented` does the same for any solver.
+  - FlareSolverr startup hiccups never latch stateless mode: when the root identifies FlareSolverr, one sessionless request may bridge the failure but sessions are not given up. `429` and `503` from `sessions.create`, transport errors, and timeouts never change the mode.
+  - In stateless mode, `request.get` is sent without `session`, `sessionName` is unused, and failed requests go to mirror failover without a session reset and retry. The capability is re-checked after 60 minutes or when `flaresolverrUrl` changes.
+  - A solver that already created a session stays persistent unless it answers `501` or the root probe shows that Byparr has replaced it at the same URL, which is detected automatically.
+  - `/health` adds `sessionMode` (`unknown` / `persistent` / `stateless`), `solverReady`, and `warmScheduled`.
+  - `/session/reset` answers `200` with `{ ok: true, sessionReset: false, sessionMode: "stateless" }` only on a positive Byparr probe or HTTP `501` from `sessions.create`. Other FlareSolverr faults are returned as errors.
+  - The Web UI shows a **Stateless** session badge (2 new strings).
+  - Periodic background warm runs are skipped while stateless, and the Web UI shows `Warm: Off`, matching `warmScheduled: false` in `/health`. The startup warm run and manual `/warm` still work. After the 60-minute latch expires, warm is scheduled again and re-probes the solver.
+- **IMDb Link Extraction & HTML Parsing Hardening (`src/parser.js`)** ([PR #10](https://github.com/huseyincig/extto-torznab-proxy/pull/10)):
+  - Row-level IMDb IDs are now found in HTML-escaped links (`&amp;imdb_id=tt...`).
+  - IMDb IDs and pager links are read only from real `<a href>` values, so escaped title text cannot fake them.
+  - In hybrid IMDb searches, title-search rows carry only the IMDb ID linked in their own EXT row.
+  - Anchor and attribute parsing is quote-aware: a `>` or attribute-like text inside a quoted value does not end the tag or count as another attribute.
+  - `xmlEscape()` (`src/utils.js`) also strips the XML 1.0 non-characters `\uFFFE` / `\uFFFF` and unpaired surrogates.
+- **Raw Published Release Titles (`src/parser.js`, `src/stremio.js`)** ([PR #11](https://github.com/huseyincig/extto-torznab-proxy/pull/11)):
+  - Torznab XML and JSON titles now keep the name as published on EXT, including dots and underscores. HTML entities are decoded, inline tags (search highlighting) are removed, line/block breaks become spaces, and control characters and repeated whitespace are collapsed.
+  - Stremio stream titles and TV detection still use the readable (normalized) form, and `<...>` that is part of a name is kept.
+  - **Upgrade note:** if your RSS rules (qBittorrent, autobrr, etc.) use title regexes that expect spaces between words, update them to also match dots and underscores (e.g. `Show[ ._]Name`).
+- **Optional Magnet Enclosures (`src/torznab.js`, `src/config.js`, `server.js`, `src/ui/*`)** ([Issue #6](https://github.com/huseyincig/extto-torznab-proxy/issues/6), requested by [@luisbc92](https://github.com/luisbc92)):
+  - New `magnetEnclosures` setting (`MAGNET_ENCLOSURES`, default `false`): when a magnet is already cached, the Torznab XML and JSON `<enclosure>` URL is the normalized `magnet:?` URI.
+  - On a cold cache, or if the cached value is invalid, the enclosure stays on `/download`. No extra upstream lookups are made.
+  - `<link>`, `magneturl`, and `infohash` are unchanged.
+  - Available as a Web UI checkbox (2 new strings, 131 keys per language) and reported as `magnetEnclosures` in `/health`.
+- **Verification**: **111 / 111** automated unit & integration tests passing (`npm test`). `magnetEnclosures` is covered by these automated tests only. Live sandbox acceptance on 31 December 2026 was run against:
+  - **Byparr `v3.1.1`** (real Firefox engine): `301 /docs` auto-detection, Torznab raw titles + `&amp;imdb_id=`, fast magnet cookie reuse, Stremio titles keeping `<3>`, stateless `/session/reset` `200`, and Chrome 153 `Session: Stateless` / `Warm: Off`.
+  - **FlareSolverr `v3.5.2`** (persistent session lifecycle), **Prowlarr `v3.1.0.5799`**, **Sonarr `v4.0.20.3014`**, **Radarr `v7.0.3.10918`**, **qBittorrent `v5.3.1`** (plugin `v1.1.3`, pipe-URL search, `nova2dl.py`, RSS), **Stremio** addon routes, and **Headless Chrome 153** Web UI (0 console/page errors).
+- **Acknowledgments**: Special thanks to [@maryo](https://github.com/maryo) for [PR #10](https://github.com/huseyincig/extto-torznab-proxy/pull/10) and [PR #11](https://github.com/huseyincig/extto-torznab-proxy/pull/11), to [@botwife](https://github.com/botwife) for reporting [Issue #9](https://github.com/huseyincig/extto-torznab-proxy/issues/9), and to [@luisbc92](https://github.com/luisbc92) for [Issue #6](https://github.com/huseyincig/extto-torznab-proxy/issues/6).
+
 ## 1.1.2 — 2026-12-31
 
 - **True Upstream Pagination (`src/torznab.js`, `src/parser.js`, `src/search-query.js`)**:

@@ -8,6 +8,7 @@ const {
   getWarmSnapshot,
   getCurrentWarmSeconds,
   getCurrentWarmState,
+  isWarmScheduled,
   getWarmBadgeText,
   getWarmAgeView,
   getLastWarmRunView
@@ -19,7 +20,9 @@ const CLIENT_SCRIPT = fs.readFileSync(path.join(__dirname, "client.js"), "utf8")
 
 function settingsHtml(message = "") {
   const config = getConfig();
-  const { sessionReady, fsBusy, lastUsed } = getSessionState();
+  const { sessionReady, sessionMode, fsBusy, lastUsed } = getSessionState();
+  const stateless = sessionMode === "stateless";
+  const warmScheduled = isWarmScheduled();
   const { lastWarm, currentWarm } = getWarmSnapshot();
   const c = config;
 
@@ -52,8 +55,8 @@ ${UI_STYLES}
       <h1>EXT Torznab Proxy</h1>
       <p class="subtitle" data-i18n="subtitle">A self-hosted Torznab gateway for EXT results with FlareSolverr session handling, warm checks, cache and magnet resolving.</p>
       <div class="badge-row">
-        <span class="badge"><span id="sessionDot" class="dot ${sessionReady ? "" : "off"}"></span><span id="sessionStatus">Session: ${sessionReady ? "Ready" : "Cold"}</span></span>
-        <span class="badge"><span id="warmDot" class="dot ${currentWarm ? "warn" : (config.warmEnabled ? "" : "off")}"></span><span id="warmStatus">Warm: ${htmlEscape(getWarmBadgeText())}</span></span>
+        <span class="badge"><span id="sessionDot" class="dot ${sessionReady || stateless ? "" : "off"}"></span><span id="sessionStatus">Session: ${stateless ? "Stateless" : (sessionReady ? "Ready" : "Cold")}</span></span>
+        <span class="badge"><span id="warmDot" class="dot ${currentWarm ? "warn" : (warmScheduled ? "" : "off")}"></span><span id="warmStatus">Warm: ${htmlEscape(getWarmBadgeText())}</span></span>
         <span class="badge"><span id="fsDot" class="dot ${fsBusy ? "warn" : ""}"></span><span id="fsStatus">FlareSolverr: ${fsBusy ? "Busy" : "Idle"}</span></span>
       </div>
     </div>
@@ -136,7 +139,7 @@ ${UI_STYLES}
         <div class="field">
           <label data-i18n="sessionName">Session Name</label>
           <input type="text" name="sessionName" value="${htmlEscape(c.sessionName)}">
-          <div class="hint" data-i18n="sessionNameHint">Persistent FlareSolverr browser session name.</div>
+          <div class="hint" data-i18n="sessionNameHint">Persistent FlareSolverr browser session name. Ignored by stateless solvers such as Byparr.</div>
         </div>
 
         <div class="field">
@@ -264,6 +267,13 @@ ${UI_STYLES}
             <small data-i18n="stremioEnabledHint">Exposes /stremio/&lt;apikey&gt;/manifest.json so Stremio can query EXT streams directly without an external bridge.</small>
           </div>
         </div>
+        <div class="check">
+          <input id="magnetEnclosures" type="checkbox" name="magnetEnclosures" ${c.magnetEnclosures ? "checked" : ""}>
+          <div>
+            <label for="magnetEnclosures" data-i18n="magnetEnclosures">Use cached magnets in enclosures</label>
+            <small data-i18n="magnetEnclosuresHint">Optional: when a magnet is already cached, the feed enclosure points to it instead of /download. No extra upstream lookups.</small>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -389,8 +399,9 @@ window.__EXTTO_UI__ = ${JSON.stringify({
   supportedLangs: SUPPORTED_UI_LANGS,
   initialStatus: {
     sessionReady: Boolean(sessionReady),
+    sessionMode,
     fsBusy: Boolean(fsBusy),
-    warmEnabled: Boolean(config.warmEnabled),
+    warmScheduled,
     currentWarmSeconds,
     currentWarmState,
     warmAgeSeconds: lastWarmAgeSeconds,

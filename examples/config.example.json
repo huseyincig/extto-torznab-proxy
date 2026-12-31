@@ -11,6 +11,7 @@
   "stripSeasonFromSearch": true,
   "enableImdbSearch": true,
   "tryDirectFirst": false,
+  "magnetEnclosures": false,
   "stremioEnabled": true,
   "stremioMaxStreams": 8,
   "warmEnabled": true,

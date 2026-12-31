@@ -3,6 +3,10 @@ const { log, warn, normalizeBaseUrl, formatFetchError } = require("./utils");
 const { searchCache, magnetCache, searchTokenCache } = require("./cache");
 
 const FAILOVER_TTL_MS = 15 * 60 * 1000;
+const STATELESS_TTL_MS = 60 * 60 * 1000;
+const ROOT_PROBE_TIMEOUT_MS = 2000;
+// Too busy to tell anything about the solver's capabilities
+const TRANSIENT_STATUSES = new Set([429, 503]);
 const DIRECT_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 let sessionReady = false;
@@ -17,6 +21,11 @@ let lastUsed = Date.now();
 let lastFetched = null;
 let activeFailoverBase = "";
 let activeFailoverUntil = 0;
+// "unknown" | "persistent" | "stateless" (solver without sessions, e.g. Byparr)
+let sessionMode = "unknown";
+let statelessUntil = 0;
+// Guards against async results of a previous configuration being committed
+let solverEpoch = 0;
 
 let sessionQueue = Promise.resolve();
 let fsQueue = Promise.resolve();
@@ -37,6 +46,11 @@ onConfigChange((prev, next) => {
     }
     sessionReady = false;
     lastFetched = null;
+    solverEpoch++;
+  }
+
+  if (prev.flaresolverrUrl !== next.flaresolverrUrl) {
+    resetSolverCapability();
   }
 
   if (baseChanged || fallbackChanged) {
@@ -109,8 +123,25 @@ function getSessionState() {
     fsBusy,
     lastUsed,
     lastFetched,
+    sessionMode,
+    statelessUntil,
+    solverReady: sessionReady || (sessionMode === "stateless" && lastFetched !== null),
     activeBaseUrl: getEffectiveBaseUrl()
   };
+}
+
+function resetSolverCapability() {
+  sessionMode = "unknown";
+  statelessUntil = 0;
+}
+
+function latchStateless() {
+  sessionMode = "stateless";
+  statelessUntil = performance.now() + STATELESS_TTL_MS;
+  sessionReady = false;
+  activeSessionName = "";
+  lastFetched = null;
+  log("[solver] no session support, using stateless requests");
 }
 
 function touchLastUsed() {
@@ -165,20 +196,25 @@ async function fsCall(payload) {
   }
 
   const text = await r.text();
+  // An answer from the solver, as opposed to a transport failure
+  const solverError = message => Object.assign(new Error(message), { solverError: true, solverStatus: r.status });
+
+  if (!r.ok) {
+    throw solverError("FlareSolverr HTTP " + r.status + ": " + text.slice(0, 300));
+  }
 
   let json;
   try {
     json = JSON.parse(text);
   } catch {
-    throw new Error("FlareSolverr bad JSON response: " + text.slice(0, 300));
+    json = null;
   }
-
-  if (!r.ok) {
-    throw new Error("FlareSolverr HTTP " + r.status + ": " + text.slice(0, 300));
+  if (!json || typeof json !== "object") {
+    throw solverError("FlareSolverr bad JSON response: " + text.slice(0, 300));
   }
 
   if (json.status && json.status !== "ok") {
-    throw new Error("FlareSolverr status " + json.status + ": " + (json.message || ""));
+    throw solverError("FlareSolverr status " + json.status + ": " + (json.message || ""));
   }
 
   return json;
@@ -215,38 +251,138 @@ async function destroySessionUnlocked(targetName = "") {
   lastFetched = null;
 }
 
+// Returns false when the configuration changed while the session was being created
 async function createSessionUnlocked() {
-  const config = getConfig();
+  const epoch = solverEpoch;
+  const name = getConfig().sessionName;
   await fsCall({
     cmd: "sessions.create",
-    session: config.sessionName
+    session: name
   });
 
-  activeSessionName = config.sessionName;
+  if (epoch !== solverEpoch) {
+    if (name !== getConfig().sessionName) pendingDestroySessionName = name;
+    return false;
+  }
+
+  activeSessionName = name;
   sessionReady = true;
+  sessionMode = "persistent";
+  statelessUntil = 0;
   lastUsed = Date.now();
 
-  log("[session] created", config.sessionName);
+  log("[session] created", name);
+  return true;
 }
 
-async function ensureSessionUnlocked() {
-  if (sessionReady) return;
-
-  await destroySessionUnlocked();
-  await createSessionUnlocked();
+// Neither answer starts a browser: Byparr redirects its root to the API docs,
+// FlareSolverr greets with JSON
+async function probeSolverRoot() {
+  try {
+    const origin = new URL(getConfig().flaresolverrUrl).origin;
+    const r = await fetch(`${origin}/`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(ROOT_PROBE_TIMEOUT_MS)
+    });
+    if (r.status === 200) {
+      const json = await r.json();
+      return String(json?.msg || "").includes("FlareSolverr") ? "sessions" : "unknown";
+    }
+    await r.body?.cancel?.();
+    const docs = r.status >= 300 && r.status < 400 && String(r.headers.get("location") || "").endsWith("/docs");
+    return docs ? "stateless" : "unknown";
+  } catch {
+    return "unknown";
+  }
 }
 
-async function ensureSession() {
-  return await withSessionLock(async () => {
-    await ensureSessionUnlocked();
-  });
+// session is null for stateless requests; a usable trial request latches that mode if latchable
+async function prepareSessionUnlocked() {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const epoch = solverEpoch;
+
+    if (sessionMode === "stateless") {
+      if (performance.now() < statelessUntil) return { session: null, epoch };
+      resetSolverCapability();
+    }
+
+    if (sessionReady) return { session: getConfig().sessionName, epoch };
+
+    let probe = "unknown";
+    if (sessionMode === "unknown") {
+      probe = await probeSolverRoot();
+      if (epoch !== solverEpoch) continue;
+      if (probe === "stateless") return { session: null, trial: true, latchable: true, epoch };
+    }
+
+    try {
+      await destroySessionUnlocked();
+      if (await createSessionUnlocked()) return { session: getConfig().sessionName, epoch };
+    } catch (e) {
+      if (epoch !== solverEpoch) continue;
+      if (!e.solverError) throw e;
+      const trial = latchable => ({ session: null, trial: true, latchable, trialError: e, epoch });
+      const notImplemented = e.solverStatus === 501;
+
+      // A known session-capable solver is only downgraded by 501, or when
+      // another product has taken over its URL
+      if (sessionMode === "persistent" && !notImplemented) {
+        const replaced = (await probeSolverRoot()) === "stateless";
+        if (epoch !== solverEpoch) continue;
+        if (replaced) return trial(true);
+        throw e;
+      }
+      if (TRANSIENT_STATUSES.has(e.solverStatus)) throw e;
+      // A FlareSolverr hiccup is bridged once, without giving up on sessions
+      return trial(notImplemented || probe !== "sessions");
+    }
+  }
+
+  throw new Error("FlareSolverr configuration changed while preparing the session");
+}
+
+async function prepareSession() {
+  return await withSessionLock(prepareSessionUnlocked);
 }
 
 async function resetSession() {
   return await withSessionLock(async () => {
     log("[session] reset");
     await destroySessionUnlocked();
-    await createSessionUnlocked();
+    return await createSessionUnlocked();
+  });
+}
+
+// Manual reset: detects the solver capability again. Only positive evidence
+// reports a stateless solver, so that a broken one stays visible
+async function resetSolverSession() {
+  return await withSessionLock(async () => {
+    resetSolverCapability();
+    log("[session] reset");
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const epoch = solverEpoch;
+      const probe = await probeSolverRoot();
+      if (epoch !== solverEpoch) continue;
+
+      if (probe !== "stateless") {
+        try {
+          await destroySessionUnlocked();
+          if (await createSessionUnlocked()) return { sessionReset: true };
+          continue;
+        } catch (e) {
+          if (epoch !== solverEpoch) continue;
+          if (!e.solverError) throw e;
+          if (e.solverStatus !== 501 && (await probeSolverRoot()) !== "stateless") throw e;
+          if (epoch !== solverEpoch) continue;
+        }
+      }
+
+      latchStateless();
+      return { sessionReset: false };
+    }
+
+    throw new Error("Configuration changed during session reset");
   });
 }
 
@@ -478,49 +614,29 @@ async function fetchHtmlViaFlaresolverr(targetUrl) {
   }
 }
 
-async function requestViaFlaresolverr(targetUrl) {
-  const config = getConfig();
-  await ensureSession();
+function requestPage(targetUrl, session) {
+  return fsCall({
+    cmd: "request.get",
+    url: targetUrl,
+    ...(session ? { session } : {}),
+    maxTimeout: Number(getConfig().requestTimeoutMs || 120000)
+  });
+}
 
-  lastUsed = Date.now();
-
-  let pageRes;
-
-  try {
-    pageRes = await fsCall({
-      cmd: "request.get",
-      url: targetUrl,
-      session: config.sessionName,
-      maxTimeout: Number(config.requestTimeoutMs || 120000)
-    });
-    if (!pageRes || !pageRes.solution || !pageRes.solution.response) {
-      throw new Error("empty html response");
-    }
-    if (Number(pageRes.solution.status) >= 400) {
-      throw new Error(`upstream HTTP ${pageRes.solution.status}`);
-    }
-  } catch (e) {
-    warn("[retry] request.get failed, resetting session:", e.message || e);
-
-    await resetSession();
-
-    pageRes = await fsCall({
-      cmd: "request.get",
-      url: targetUrl,
-      session: config.sessionName,
-      maxTimeout: Number(config.requestTimeoutMs || 120000)
-    });
-  }
-
-  const solution = pageRes && pageRes.solution ? pageRes.solution : {};
-  const html = solution.response || "";
-
-  if (!html) {
+function assertPageStatus(solution) {
+  if (!solution.response) {
     throw new Error("empty html response");
   }
   if (Number(solution.status) >= 400) {
     throw new Error(`upstream HTTP ${solution.status}`);
   }
+}
+
+function toPageResult(pageRes) {
+  const solution = pageRes && pageRes.solution ? pageRes.solution : {};
+  assertPageStatus(solution);
+  const html = solution.response;
+
   if (isCloudflareChallengeHtml(html)) {
     throw new Error("upstream Cloudflare challenge unsolved");
   }
@@ -530,6 +646,54 @@ async function requestViaFlaresolverr(targetUrl) {
     viaDirect: false,
     solution
   };
+}
+
+// Stateless requests have no session to reset; a failure goes to mirror failover
+async function requestStateless(targetUrl, plan) {
+  try {
+    const result = toPageResult(await requestPage(targetUrl, null));
+    if (plan.trial && plan.latchable !== false && plan.epoch === solverEpoch) latchStateless();
+    return result;
+  } catch (e) {
+    if (plan.trialError) throw new Error(e.message, { cause: plan.trialError });
+    throw e;
+  }
+}
+
+async function requestViaFlaresolverr(targetUrl) {
+  const plan = await prepareSession();
+
+  lastUsed = Date.now();
+
+  if (!plan.session) return await requestStateless(targetUrl, plan);
+
+  let pageRes;
+
+  try {
+    pageRes = await requestPage(targetUrl, plan.session);
+    assertPageStatus((pageRes && pageRes.solution) || {});
+  } catch (e) {
+    warn("[retry] request.get failed, resetting session:", e.message || e);
+
+    let session = null;
+    if (plan.epoch === solverEpoch) {
+      try {
+        if (await resetSession()) session = getConfig().sessionName;
+      } catch (resetError) {
+        if (plan.epoch === solverEpoch) throw resetError;
+      }
+    }
+    // The configuration changed: plan the retry for the current solver
+    if (!session) {
+      const next = await prepareSession();
+      if (!next.session) return await requestStateless(targetUrl, next);
+      session = next.session;
+    }
+
+    pageRes = await requestPage(targetUrl, session);
+  }
+
+  return toPageResult(pageRes);
 }
 
 async function fetchPageFromOrigin(targetUrl) {
@@ -602,9 +766,10 @@ module.exports = {
   fsCall,
   destroySessionUnlocked,
   createSessionUnlocked,
-  ensureSessionUnlocked,
-  ensureSession,
+  prepareSessionUnlocked,
+  prepareSession,
   resetSession,
+  resetSolverSession,
   cookieMatchesTarget,
   cookiesToHeader,
   getUserAgent,

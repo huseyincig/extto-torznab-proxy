@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const { error, normalizeBaseUrl, validateHttpUrl, boolFromForm, positiveInt } = require("./utils");
 
 const PORT = Number(process.env.PORT || "8998");
-const APP_VERSION = "1.1.2";
+const APP_VERSION = "1.1.3";
 const CONFIG_DIR = process.env.CONFIG_DIR || "/config";
 const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
 
@@ -29,6 +29,7 @@ const DEFAULT_CONFIG = {
   stripSeasonFromSearch: true,
   enableImdbSearch: true,
   tryDirectFirst: false,
+  magnetEnclosures: false,
   stremioEnabled: true,
   stremioMaxStreams: 8
 };
@@ -113,6 +114,11 @@ function applyEnvOverrides(cfg, env = process.env) {
     const v = env.TRY_DIRECT_FIRST.trim().toLowerCase();
     if (v === "true" || v === "1") next.tryDirectFirst = true;
     else if (v === "false" || v === "0") next.tryDirectFirst = false;
+  }
+  if (typeof env.MAGNET_ENCLOSURES === "string" && env.MAGNET_ENCLOSURES.trim()) {
+    const v = env.MAGNET_ENCLOSURES.trim().toLowerCase();
+    if (v === "true" || v === "1") next.magnetEnclosures = true;
+    else if (v === "false" || v === "0") next.magnetEnclosures = false;
   }
   if (typeof env.STREMIO_ENABLED === "string" && env.STREMIO_ENABLED.trim()) {
     const v = env.STREMIO_ENABLED.trim().toLowerCase();
@@ -205,6 +211,7 @@ function parseForm(body) {
     stripSeasonFromSearch: boolFromForm(p.get("stripSeasonFromSearch")),
     enableImdbSearch: boolFromForm(p.get("enableImdbSearch")),
     tryDirectFirst: boolFromForm(p.get("tryDirectFirst")),
+    magnetEnclosures: boolFromForm(p.get("magnetEnclosures")),
     stremioEnabled: boolFromForm(p.get("stremioEnabled")),
     stremioMaxStreams: positiveInt(p.get("stremioMaxStreams"), config.stremioMaxStreams || 8, 1, 25),
     warmEnabled: boolFromForm(p.get("warmEnabled")),

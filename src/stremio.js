@@ -1,7 +1,7 @@
 const { APP_VERSION, getConfig } = require("./config");
 const { warn, error, send, constantTimeKeyMatch } = require("./utils");
 const { normalizeImdbId } = require("./search-query");
-const { normalizeTitle } = require("./parser");
+const { formatReadableTitle } = require("./parser");
 const { searchTorznabItems } = require("./torznab");
 const { extractInfoHashFromMagnet, resolveMagnetCached } = require("./magnet");
 
@@ -181,7 +181,7 @@ async function handleStremio(req, res, u) {
         if (!infoHash) continue;
 
         const sources = extractTrackersFromMagnet(magnet);
-        const title = normalizeTitle(item.title);
+        const title = formatReadableTitle(item.title);
         const sizeLabel = formatStreamSize(item.size);
         const metaLine = [sizeLabel ? `💾 ${sizeLabel}` : "", item.pubDate ? `📅 ${item.pubDate}` : ""]
           .filter(Boolean)

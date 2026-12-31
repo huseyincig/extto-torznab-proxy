@@ -33,7 +33,8 @@ const {
 } = require("./parser");
 const {
   extractInfoHashFromMagnet,
-  extractSearchPageTokens
+  extractSearchPageTokens,
+  normalizeMagnet
 } = require("./magnet");
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -156,6 +157,15 @@ function getCachedMagnetMeta(item) {
   return { infoHash, magnetUrl };
 }
 
+function getEnclosureUrl(item, magnetUrl) {
+  if (!magnetUrl || !getConfig().magnetEnclosures) return item.downloadUrl;
+  try {
+    return normalizeMagnet(magnetUrl);
+  } catch {
+    return item.downloadUrl;
+  }
+}
+
 function torznabCapsXml() {
   const config = getConfig();
   const imdbEnabled = config.enableImdbSearch !== false;
@@ -241,7 +251,7 @@ function torznabResultsXml(items, defaultImdbId = "") {
       <pubDate>${xmlEscape(item.pubDate)}</pubDate>
       <category>${xmlEscape(item.category)}</category>
       <size>${xmlEscape(item.size)}</size>
-      <enclosure url="${xmlEscape(item.downloadUrl)}" length="${xmlEscape(item.size)}" type="application/x-bittorrent" />
+      <enclosure url="${xmlEscape(getEnclosureUrl(item, magnetUrl))}" length="${xmlEscape(item.size)}" type="application/x-bittorrent" />
       <torznab:attr name="category" value="${xmlEscape(item.category)}" />
       <torznab:attr name="seeders" value="${xmlEscape(item.seeders)}" />
       <torznab:attr name="peers" value="${xmlEscape(peers)}" />
@@ -297,7 +307,7 @@ function torznabResultsJson(items, defaultImdbId = "") {
       size: item.size,
       enclosure: {
         "@attributes": {
-          url: item.downloadUrl,
+          url: getEnclosureUrl(item, magnetUrl),
           length: String(item.size),
           type: "application/x-bittorrent"
         }

@@ -58,7 +58,8 @@ function constantTimeKeyMatch(provided, expected) {
 
 function xmlEscape(s) {
   return String(s ?? "")
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    // \p{Cs} with the u flag matches only unpaired surrogates
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]|\p{Cs}/gu, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

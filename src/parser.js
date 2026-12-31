@@ -30,6 +30,11 @@ function getTds(row) {
 }
 
 function normalizeTitle(s) {
+  return formatReadableTitle(stripTags(s));
+}
+
+// For already-decoded text such as item.title, where "<...>" is part of the name
+function formatReadableTitle(s) {
   const placeholders = [];
   const protect = (match) => {
     const token = `__DOT_TOKEN_${placeholders.length}__`;
@@ -37,7 +42,7 @@ function normalizeTitle(s) {
     return token;
   };
 
-  let out = stripTags(s)
+  let out = String(s || "")
     .replace(/_/g, " ")
     .replace(/\b(?:19|20)\d{2}\.\d{2}\.\d{2}\b/g, protect)
     .replace(/\bH\.26[45]\b/gi, protect)
@@ -247,15 +252,45 @@ function categoryFromRow(row) {
   return 7000;
 }
 
+// An opening <a> tag; a ">" inside a quoted attribute does not end it
+const ANCHOR_OPEN = `<a\\b(?:[^>"']|"[^"]*"|'[^']*')*>`;
+
+// Tags are located in the raw HTML and only the href value is decoded, so escaped
+// text never turns into markup
+function extractAnchorHrefs(html) {
+  return Array.from(String(html || "").matchAll(new RegExp(ANCHOR_OPEN, "gi")), ([tag]) => attr(tag, "href"));
+}
+
+function findAnchorHref(html, re) {
+  for (const href of extractAnchorHrefs(html)) {
+    const m = href.match(re);
+    if (m) return m;
+  }
+  return null;
+}
+
 function extractRowImdbId(row) {
-  const m = decodeEntities(row).match(/href=["'][^"']*[?&]imdb_id=(tt\d{5,10})(?:[&#"']|$)/i);
+  const m = findAnchorHref(row, /[?&]imdb_id=(tt\d{5,10})(?:[&#]|$)/i);
   return m ? normalizeImdbId(m[1]) : "";
 }
 
+// Reads the attributes of the first tag in order, consuming whole quoted values,
+// so text inside one value is never taken for another attribute
 function attr(tag, name) {
-  const re = new RegExp(name + "\\s*=\\s*([\"'])(.*?)\\1", "i");
-  const m = String(tag || "").match(re);
-  return m ? decodeEntities(m[2]) : "";
+  const s = String(tag || "");
+  const open = s.match(/<[a-z][^\s/>]*/i);
+  if (!open) return "";
+
+  const re = /[\s/]*([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'][^\s>]*)))?/y;
+  re.lastIndex = open.index + open[0].length;
+
+  let m;
+  while ((m = re.exec(s))) {
+    if (m[1].toLowerCase() === name.toLowerCase()) {
+      return decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
+    }
+  }
+  return "";
 }
 
 function toRelativeTorrentPath(href) {
@@ -277,7 +312,8 @@ function toRelativeTorrentPath(href) {
 }
 
 function findTorrentAnchor(row) {
-  const re = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
+  const re = new RegExp(`${ANCHOR_OPEN}[\\s\\S]*?<\\/a>`, "gi");
+  const openTag = new RegExp(ANCHOR_OPEN, "i");
   let m;
 
   while ((m = re.exec(row))) {
@@ -286,7 +322,7 @@ function findTorrentAnchor(row) {
     const href = attr(a, "href");
 
     if (cls && cls.split(/\s+/).includes("torrent-title-link") && href) {
-      const text = a.replace(/<a\b[^>]*>/i, "").replace(/<\/a>/i, "");
+      const text = a.replace(openTag, "").replace(/<\/a>/i, "");
       return { href, text };
     }
   }
@@ -298,7 +334,7 @@ function findTorrentAnchor(row) {
     const rel = toRelativeTorrentPath(href);
 
     if (rel && /^\/.+-\d+\/?$/.test(rel)) {
-      const text = a.replace(/<a\b[^>]*>/i, "").replace(/<\/a>/i, "");
+      const text = a.replace(openTag, "").replace(/<\/a>/i, "");
       return { href: rel, text };
     }
   }
@@ -356,7 +392,7 @@ function resolveItemCategories(items, catParam = "", searchType = "") {
       return item;
     }
 
-    const looksLikeTv = /\b(?:S\d{1,2}(?:E\d{1,3})?|Season\s+\d{1,2}|\d{1,2}x\d{2,3}|(?:19|20)\d{2}\.\d{2}\.\d{2})\b/i.test(normalizeTitle(item.title));
+    const looksLikeTv = /\b(?:S\d{1,2}(?:E\d{1,3})?|Season\s+\d{1,2}|\d{1,2}x\d{2,3}|(?:19|20)\d{2}\.\d{2}\.\d{2})\b/i.test(formatReadableTitle(item.title));
     let resolvedCat = 2000;
 
     if (allowMovies && !allowTv && !allowAnime) {
@@ -420,7 +456,13 @@ function paginateItems(items, params) {
 
 // An out-of-range page returns the last page again, so look for the pager link
 function hasBrowsePage(html, page) {
-  return new RegExp(`<a\\b[^>]*\\bhref=["'][^"']*[?&]page=${page}(?!\\d)`, "i").test(decodeEntities(html));
+  return findAnchorHref(html, new RegExp(`[?&]page=${page}(?!\\d)`, "i")) !== null;
+}
+
+// Inline tags (search highlighting) vanish, line and block breaks separate words
+function extractReleaseTitle(html) {
+  const spaced = String(html || "").replace(/<br\b[^>]*>|<\/?(?:div|p|li)\b[^>]*>/gi, " ");
+  return stripTags(spaced, "").replace(/[\x00-\x1F\x7F\s]+/g, " ").trim();
 }
 
 function extractRowCell(row, tds, label, fallbackIndex) {
@@ -458,7 +500,7 @@ function parseResults(html, req, baseOverride = "") {
     const category = categoryFromRow(row);
 
     let relPath = toRelativeTorrentPath(found.href);
-    const title = stripTags(found.text, "");
+    const title = extractReleaseTitle(found.text);
 
     if (!title || !relPath) continue;
 
@@ -511,6 +553,7 @@ module.exports = {
   getRows,
   getTds,
   normalizeTitle,
+  formatReadableTitle,
   parseSizeToBytes,
   parseRelativeAge,
   parseAbsoluteCalendarDate,

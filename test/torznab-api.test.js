@@ -4,8 +4,8 @@ const http = require("node:http");
 
 const srv = require("../server.js");
 
-test("APP_VERSION is 1.1.2", () => {
-  assert.equal(srv.APP_VERSION, "1.1.2");
+test("APP_VERSION is 1.1.3", () => {
+  assert.equal(srv.APP_VERSION, "1.1.3");
 });
 
 test("torznabCapsXml: exposes only Movies (2000), TV (5000), and Anime (5070) and respects enableImdbSearch toggle", () => {
@@ -318,6 +318,100 @@ test("extractInfoHashFromMagnet, torznabResultsXml, and o=json: emits cached inf
   }
 });
 
+const ENCLOSURE_HASH = "0123456789abcdef0123456789abcdef01234567";
+const ENCLOSURE_ITEM = {
+  id: "66666",
+  title: "Enclosure Movie 2026 1080p",
+  downloadUrl: "http://localhost:8998/download?id=66666&path=%2Fenclosure-66666%2F",
+  commentsUrl: "https://extranet.torrentbay.st/enclosure-66666/",
+  pubDate: "Wed, 16 Dec 2026 05:00:00 GMT",
+  category: 2000,
+  size: 1024,
+  seeders: 5,
+  leechers: 1
+};
+
+function renderEnclosureFeeds(enabled, cachedMagnet) {
+  const { magnetCache, setLimitedCache } = require("../src/cache");
+  const prev = srv.getConfig().magnetEnclosures;
+  magnetCache.delete(ENCLOSURE_ITEM.id);
+  if (cachedMagnet) setLimitedCache(magnetCache, ENCLOSURE_ITEM.id, cachedMagnet, 100, 60000);
+  try {
+    srv.setConfigForTest({ magnetEnclosures: enabled });
+    return {
+      xml: srv.torznabResultsXml([ENCLOSURE_ITEM]),
+      json: srv.torznabResultsJson([ENCLOSURE_ITEM]).channel.item[0]
+    };
+  } finally {
+    srv.setConfigForTest({ magnetEnclosures: prev });
+    magnetCache.delete(ENCLOSURE_ITEM.id);
+  }
+}
+
+const enclosureTag = (url) => `<enclosure url="${srv.xmlEscape(url)}" length="1024" type="application/x-bittorrent" />`;
+const withoutEnclosure = (xml) => xml.replace(/<enclosure [^>]*\/>/, "");
+const magnetAttrs = (json) => json.attr.filter(a => ["magneturl", "infohash"].includes(a["@attributes"].name));
+
+test("magnetEnclosures disabled (default): a cached magnet keeps the /download enclosure", () => {
+  const { DEFAULT_CONFIG } = require("../src/config");
+  assert.equal(DEFAULT_CONFIG.magnetEnclosures, false);
+
+  const { xml, json } = renderEnclosureFeeds(false, `magnet:?xt=urn:btih:${ENCLOSURE_HASH}&dn=Cached`);
+  assert.ok(xml.includes(enclosureTag(ENCLOSURE_ITEM.downloadUrl)));
+  assert.deepEqual(json.enclosure["@attributes"], {
+    url: ENCLOSURE_ITEM.downloadUrl,
+    length: "1024",
+    type: "application/x-bittorrent"
+  });
+});
+
+test("magnetEnclosures enabled: a cached magnet changes only the enclosure URL in XML and JSON", () => {
+  const magnet = `magnet:?xt=urn:btih:${ENCLOSURE_HASH}&dn=Cached`;
+  const off = renderEnclosureFeeds(false, magnet);
+  const on = renderEnclosureFeeds(true, magnet);
+
+  assert.ok(on.xml.includes(enclosureTag(magnet)));
+  assert.ok(on.xml.includes(`<enclosure url="magnet:?xt=urn:btih:${ENCLOSURE_HASH}&amp;dn=Cached"`));
+  assert.ok(on.xml.includes(`<link>${srv.xmlEscape(ENCLOSURE_ITEM.downloadUrl)}</link>`));
+  assert.equal(withoutEnclosure(on.xml), withoutEnclosure(off.xml));
+
+  assert.equal(on.json.enclosure["@attributes"].url, magnet);
+  assert.equal(on.json.link, ENCLOSURE_ITEM.downloadUrl);
+  assert.equal(magnetAttrs(on.json).length, 2);
+  assert.deepEqual({ ...on.json, enclosure: null }, { ...off.json, enclosure: null });
+});
+
+test("magnetEnclosures enabled: a cold cache keeps /download and triggers no magnet lookup", (t) => {
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("unexpected upstream request");
+  });
+  const { magnetCache } = require("../src/cache");
+
+  const { xml, json } = renderEnclosureFeeds(true, "");
+  assert.ok(xml.includes(enclosureTag(ENCLOSURE_ITEM.downloadUrl)));
+  assert.equal(json.enclosure["@attributes"].url, ENCLOSURE_ITEM.downloadUrl);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.equal(magnetCache.has(ENCLOSURE_ITEM.id), false);
+});
+
+test("magnetEnclosures enabled: an invalid cached value falls back to /download without throwing", () => {
+  const { xml, json } = renderEnclosureFeeds(true, "https://evil.example/not-a-magnet");
+  assert.ok(xml.includes(enclosureTag(ENCLOSURE_ITEM.downloadUrl)));
+  assert.equal(json.enclosure["@attributes"].url, ENCLOSURE_ITEM.downloadUrl);
+});
+
+test("magnetEnclosures enabled: control and non-ASCII characters are normalized in the enclosure only", () => {
+  const dirty = `magnet:?xt=urn:btih:${ENCLOSURE_HASH}&dn=Caf\u00e9\r\n \u{1F3AC}\u0007`;
+  const clean = `magnet:?xt=urn:btih:${ENCLOSURE_HASH}&dn=Caf%C3%A9%20%F0%9F%8E%AC`;
+  const off = renderEnclosureFeeds(false, dirty);
+  const on = renderEnclosureFeeds(true, dirty);
+
+  assert.ok(on.xml.includes(enclosureTag(clean)));
+  assert.equal(on.json.enclosure["@attributes"].url, clean);
+  assert.equal(withoutEnclosure(on.xml), withoutEnclosure(off.xml));
+  assert.deepEqual(magnetAttrs(on.json), magnetAttrs(off.json));
+});
+
 test("cookiesToHeader: enforces domain, path, secure, and RFC 6265 character safety", () => {
   const cookies = [
     { name: "cf_clearance", value: "abc_123", domain: ".ext.to", path: "/", secure: true },
@@ -406,6 +500,7 @@ test("Mirror failover, tryDirectFirst, and fast getSearchMagnet.php with detail-
 
   // Mock FlareSolverr that forwards to the requested mirror URL
   const mockFs = http.createServer((req, res) => {
+    if (req.method === "GET") return res.end(JSON.stringify({ msg: "FlareSolverr is ready!" }));
     let body = "";
     req.on("data", c => (body += c));
     req.on("end", async () => {
@@ -541,6 +636,7 @@ test("FlareSolverr HTTP 429 failover, cross-origin direct redirect blocking, and
 
   // Mock FlareSolverr that records session commands and returns upstream HTTP status verbatim
   const mockFs = http.createServer((req, res) => {
+    if (req.method === "GET") return res.end(JSON.stringify({ msg: "FlareSolverr is ready!" }));
     let body = "";
     req.on("data", c => (body += c));
     req.on("end", async () => {
