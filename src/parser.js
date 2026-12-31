@@ -248,7 +248,7 @@ function categoryFromRow(row) {
 }
 
 function extractRowImdbId(row) {
-  const m = String(row || "").match(/href=["'][^"']*[?&]imdb_id=(tt\d{5,10})(?:[&#"']|$)/i);
+  const m = decodeEntities(row).match(/href=["'][^"']*[?&]imdb_id=(tt\d{5,10})(?:[&#"']|$)/i);
   return m ? normalizeImdbId(m[1]) : "";
 }
 
@@ -420,7 +420,7 @@ function paginateItems(items, params) {
 
 // An out-of-range page returns the last page again, so look for the pager link
 function hasBrowsePage(html, page) {
-  return new RegExp(`<a\\b[^>]*\\bhref=["'][^"']*(?:\\?|&|&amp;)page=${page}(?!\\d)`, "i").test(html);
+  return new RegExp(`<a\\b[^>]*\\bhref=["'][^"']*[?&]page=${page}(?!\\d)`, "i").test(decodeEntities(html));
 }
 
 function extractRowCell(row, tds, label, fallbackIndex) {
