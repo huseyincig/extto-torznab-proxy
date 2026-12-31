@@ -294,7 +294,7 @@ test("parseResults and parseDateToRfc822: parses real EXT add-block cells and ti
 
 test("parseResults and filterItemsByCategory: filters explicit non-video EXT categories (Games/Apps/Music/Books/XXX) during RSS Sync while keeping unclassified 7000 rows", () => {
   const html = `<table class="search-table"><tbody>
-    <tr><td><a class="torrent-title-link" href="/movie-release-101/">Movie.2026.1080p</a><a href="/movies/">Movies</a><a href="/browse/?imdb_id=tt15239678">IMDb</a></td><td>2.0 GB</td><td>1</td><td>1 hour</td><td>100</td><td>10</td></tr>
+    <tr><td><a class="torrent-title-link" href="/movie-release-101/">Movie.2026.1080p</a><a href="/movies/">Movies</a><a href="/browse/?sort=age&amp;order=desc&amp;imdb_id=tt15239678">IMDb</a></td><td>2.0 GB</td><td>1</td><td>1 hour</td><td>100</td><td>10</td></tr>
     <tr><td><a class="torrent-title-link" href="/tv-show-s01e01-102/">Show.S01E01.1080p</a><a href="/tv/">TV</a></td><td>1.2 GB</td><td>1</td><td>2 hours</td><td>80</td><td>5</td></tr>
     <tr><td><a class="torrent-title-link" href="/pc-game-repack-103/">Cyber.Game.Repack</a><a href="/games/pc-games/">Games</a></td><td>45 GB</td><td>10</td><td>3 hours</td><td>500</td><td>40</td></tr>
     <tr><td><a class="torrent-title-link" href="/win-app-104/">App.Pro.v5</a><a href="/applications/windows/">Apps</a></td><td>500 MB</td><td>2</td><td>4 hours</td><td>40</td><td>2</td></tr>
