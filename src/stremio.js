@@ -1,6 +1,7 @@
 const { APP_VERSION, getConfig } = require("./config");
 const { warn, error, send, constantTimeKeyMatch } = require("./utils");
 const { normalizeImdbId } = require("./search-query");
+const { normalizeTitle } = require("./parser");
 const { searchTorznabItems } = require("./torznab");
 const { extractInfoHashFromMagnet, resolveMagnetCached } = require("./magnet");
 
@@ -180,6 +181,7 @@ async function handleStremio(req, res, u) {
         if (!infoHash) continue;
 
         const sources = extractTrackersFromMagnet(magnet);
+        const title = normalizeTitle(item.title);
         const sizeLabel = formatStreamSize(item.size);
         const metaLine = [sizeLabel ? `💾 ${sizeLabel}` : "", item.pubDate ? `📅 ${item.pubDate}` : ""]
           .filter(Boolean)
@@ -187,7 +189,7 @@ async function handleStremio(req, res, u) {
 
         streams.push({
           name: `EXT Torznab\n👤 ${Number(item.seeders) || 0}`,
-          title: metaLine ? `${item.title}\n${metaLine}` : item.title,
+          title: metaLine ? `${title}\n${metaLine}` : title,
           infoHash,
           sources,
           behaviorHints: {

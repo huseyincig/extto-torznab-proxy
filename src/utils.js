@@ -94,12 +94,12 @@ function decodeEntities(s) {
   );
 }
 
-function stripTags(s) {
+function stripTags(s, replacement = " ") {
   return decodeEntities(
     String(s || "")
       .replace(/<script[\s\S]*?<\/script>/gi, "")
       .replace(/<style[\s\S]*?<\/style>/gi, "")
-      .replace(/<[^>]+>/g, " ")
+      .replace(/<[^>]+>/g, replacement)
       .replace(/\s+/g, " ")
       .trim()
   );
